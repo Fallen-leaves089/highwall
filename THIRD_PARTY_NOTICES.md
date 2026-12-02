@@ -30,7 +30,7 @@ Generated with `cargo-about 0.9.3` using `subprojects/native-core/about.toml` an
 | --- | --- | --- | --- |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | https://github.com/oyvindln/adler2 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT | https://github.com/BurntSushi/aho-corasick |
-| anyhow | 1.0.104 | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow |
+| anyhow | 1.0.105 | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow |
 | asn1-rs | 0.7.2 | MIT OR Apache-2.0 | https://github.com/rusticata/asn1-rs.git |
 | asn1-rs-derive | 0.6.0 | MIT OR Apache-2.0 | https://github.com/rusticata/asn1-rs.git |
 | asn1-rs-impl | 0.2.0 | MIT OR Apache-2.0 | https://github.com/rusticata/asn1-rs.git |
@@ -125,7 +125,7 @@ Generated with `cargo-about 0.9.3` using `subprojects/native-core/about.toml` an
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
-| sha2 | 0.11.1 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| sha2 | 0.11.2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
 | sharded-slab | 0.1.7 | MIT | https://github.com/hawkw/sharded-slab |
 | shlex | 2.0.1 | MIT OR Apache-2.0 | https://github.com/comex/rust-shlex |
 | signal-hook-registry | 1.4.8 | MIT OR Apache-2.0 | https://github.com/vorner/signal-hook |
@@ -3475,7 +3475,7 @@ Used by:
 - `digest 0.11.3`
 - `hybrid-array 0.4.15`
 - `sha1 0.11.0`
-- `sha2 0.11.1`
+- `sha2 0.11.2`
 
 ````text
                               Apache License
@@ -4093,7 +4093,7 @@ limitations under the License.
 ### Apache License 2.0 (`Apache-2.0`)
 
 Used by:
-- `anyhow 1.0.104`
+- `anyhow 1.0.105`
 - `asn1-rs-impl 0.2.0`
 - `itoa 1.0.18`
 - `libc 0.2.191`
