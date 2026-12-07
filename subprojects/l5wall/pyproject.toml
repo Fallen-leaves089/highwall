@@ -35,7 +35,7 @@ Issues = "https://github.com/Fallen-leaves089/highwall/issues"
 Security = "https://github.com/Fallen-leaves089/highwall/security/policy"
 
 [project.optional-dependencies]
-test = ["cryptography==50.0.2"]
+test = ["cryptography==51.0.1"]
 
 [project.scripts]
 l5wall = "l5wall.cli:main"
