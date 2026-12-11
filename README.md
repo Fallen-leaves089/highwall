@@ -10,6 +10,8 @@ HighWall 是一个**失败关闭（fail-closed）的 HTTP 应用层反向代理�
 
 > **v0.12 重点**：L4Wall 继续负责 TCP 连接准入、限速、字节上限和封禁；Python HighWall 保留 H1 基线和策略工具；Rust 原生 B+D-4 数据面负责 TLS/QUIC、H1/H2/H3 和有界正文检查。上线前先用 [docs/STACK.md](docs/STACK.md) 核对入口、直连封堵、真实客户端 IP 和 TCP/UDP 分叉。
 
+> **APT 平台路线**：完整 APT 平台仍处于设计和早期实现阶段，当前发布物是平台内置的入口数据面与执法点，不代表完整 APT 平台已经实现。平台边界、数据源、ATT&CK 覆盖和 M1 服务拆分见 [docs/APT-PLATFORM-ARCHITECTURE.md](docs/APT-PLATFORM-ARCHITECTURE.md)、[docs/APT-DATA-SOURCES.md](docs/APT-DATA-SOURCES.md)、[docs/APT-ATTACK-COVERAGE.md](docs/APT-ATTACK-COVERAGE.md) 和 [docs/APT-M1-SERVICE-BOUNDARIES.md](docs/APT-M1-SERVICE-BOUNDARIES.md)。
+
 ## 目录
 
 - [30 秒看懂](#30-秒看懂)

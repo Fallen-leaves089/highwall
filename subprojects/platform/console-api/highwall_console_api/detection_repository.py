@@ -1,0 +1,153 @@
+"""Read-only adapters for platform detection findings and case drafts."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Protocol
+
+from .errors import DependencyFailure
+
+
+class DetectionRepositoryError(DependencyFailure):
+    """Raised when platform detection state cannot be read."""
+
+    code = "detection_store_unavailable"
+
+
+class DetectionRepository(Protocol):
+    available: bool
+
+    def list_findings(
+        self,
+        *,
+        tenant_ids: tuple[str, ...],
+        status: str = "",
+        rule_id: str = "",
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        ...
+
+    def list_case_drafts(
+        self,
+        *,
+        tenant_ids: tuple[str, ...],
+        status: str = "",
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        ...
+
+    def get_case_draft(self, draft_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
+        ...
+
+    def close(self) -> None:
+        ...
+
+
+class NullDetectionRepository:
+    """Empty repository used when detection storage is not configured."""
+
+    available = False
+
+    def list_findings(self, **_: object) -> list[dict[str, Any]]:
+        return []
+
+    def list_case_drafts(self, **_: object) -> list[dict[str, Any]]:
+        return []
+
+    def get_case_draft(self, draft_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
+        del draft_id, tenant_ids
+        return None
+
+    def close(self) -> None:
+        return None
+
+
+class SQLiteDetectionRepository:
+    """Read-only facade over the platform's SQLite detection store."""
+
+    available = True
+
+    def __init__(self, path: str | Path) -> None:
+        try:
+            from highwall_platform.detection_store import DetectionStore  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise DetectionRepositoryError(
+                "The platform detection package is not installed."
+            ) from exc
+        try:
+            self._store = DetectionStore(path)
+        except Exception as exc:
+            raise DetectionRepositoryError("Detection storage could not be initialized.") from exc
+
+    def list_findings(
+        self,
+        *,
+        tenant_ids: tuple[str, ...],
+        status: str = "",
+        rule_id: str = "",
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        findings: dict[str, dict[str, Any]] = {}
+        try:
+            for tenant_id in tenant_ids:
+                for item in self._store.list_findings(
+                    tenant_id=tenant_id,
+                    status=status,
+                    rule_id=rule_id,
+                    limit=limit,
+                ):
+                    findings[item.finding_id] = item.to_mapping()
+        except Exception as exc:
+            raise DetectionRepositoryError("Detection findings could not be read.") from exc
+        ordered = sorted(
+            findings.values(),
+            key=lambda item: (str(item.get("window_start", "")), str(item.get("finding_id", ""))),
+            reverse=True,
+        )
+        return ordered[:limit]
+
+    def list_case_drafts(
+        self,
+        *,
+        tenant_ids: tuple[str, ...],
+        status: str = "",
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        drafts: dict[str, dict[str, Any]] = {}
+        try:
+            for tenant_id in tenant_ids:
+                for item in self._store.list_case_drafts(
+                    tenant_id=tenant_id,
+                    status=status,
+                    limit=limit,
+                ):
+                    drafts[item.case_draft_id] = item.to_mapping()
+        except Exception as exc:
+            raise DetectionRepositoryError("Detection case drafts could not be read.") from exc
+        ordered = sorted(
+            drafts.values(),
+            key=lambda item: (str(item.get("window_start", "")), str(item.get("case_draft_id", ""))),
+            reverse=True,
+        )
+        return ordered[:limit]
+
+    def get_case_draft(self, draft_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
+        try:
+            for tenant_id in tenant_ids:
+                item = self._store.get_case_draft(draft_id, tenant_id=tenant_id)
+                if item is not None:
+                    return item.to_mapping()
+        except Exception as exc:
+            raise DetectionRepositoryError("Detection case draft could not be read.") from exc
+        return None
+
+    def close(self) -> None:
+        self._store.close()
+
+
+__all__ = [
+    "DetectionRepository",
+    "DetectionRepositoryError",
+    "NullDetectionRepository",
+    "SQLiteDetectionRepository",
+]
