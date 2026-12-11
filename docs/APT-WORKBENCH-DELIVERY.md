@@ -1,0 +1,201 @@
+# HighWall APT Workbench v0.1 交付说明
+
+- 文档状态：v0.1 实现完成记录。
+- 定位说明：这是**工作台 v0.1 演示版与平台骨架**，不是完整 APT 平台。Live 已经接入
+  ClickHouse 遥测、PostgreSQL 实体/控制面、适配器 deadline、同事务 PostgreSQL 审计和
+  类型化响应动作网关；下一步是生产适配器、自动对账与不可篡改审计外送。
+- 需求基线：[APT-WORKBENCH-REQUIREMENTS.md](APT-WORKBENCH-REQUIREMENTS.md)。
+- 技术基线：[APT-WORKBENCH-IMPLEMENTATION-SPEC.md](APT-WORKBENCH-IMPLEMENTATION-SPEC.md)。
+- 代码位置：`subprojects/platform/console-api/`、`subprojects/platform/console/`、`subprojects/platform/fixtures/workbench/`。
+
+## 1. 交付内容
+
+### 后端
+
+`subprojects/platform/console-api` 是 FastAPI + Pydantic 实现，依赖 FastAPI、Pydantic、Uvicorn。
+
+- `app.py`：应用工厂、请求 ID、CSP 等安全响应头、请求体预算、错误信封。
+- `auth.py`：viewer / analyst / responder / admin 角色模型。演示模式读取 `X-Workbench-Role`，
+  生产模式只信任反向代理注入的身份头，角色不来自请求体或查询参数。
+- `models.py`：案件、时间线、实体、实体关系、审批、健康、查询与保存查询的数据模型和请求契约。
+- `repositories/`：仓库协议与 fixture 实现，fixture 是默认实现，PostgreSQL/ClickHouse
+  实现可以按协议替换。
+- `repositories/live_adapters.py`：把平台 `ClickHouseEventSink`、`PostgresEntityStore`
+  接到 Workbench live 仓库；`repositories/control_postgres.py` 提供案件、审批和保存查询的
+  PostgreSQL schema 与持久化实现。
+- `services.py`：查询窗口、结果预算、超时、回放预演与真实回放、审批决策和响应执行服务层。
+- `detection_repository.py`：把平台 SQLite 的 Finding / 案件草案接入 Workbench，按租户过滤；
+  分析师可幂等转案。
+- `detection_runner.py`：持续检测运行器，持久化租户 checkpoint，使用超过最大规则窗口的
+  lookback 处理迟到事件，批量有界并幂等 upsert。
+- 响应执行：批准计划通过显式确认进入持久化 `queued` 状态，再调用白名单适配器；执行 ID
+  由租户、审批和计划哈希确定性生成，重试复用同一幂等键。
+- `plans.py`：响应计划与回放计划的确定性 `sha256:` 摘要，服务端重算后再比较。
+- `audit.py`：只追加的审计记录，包含操作者、角色、动作、对象、旧值摘要、新值摘要、结果和时间。
+- `audit_postgres.py`：Live 模式的 PostgreSQL 审计实现，自动创建
+  `workbench_audit_log`，写入前统一脱敏，读取仅暴露给 admin；控制面变更使用同一事务
+  写入业务行和审计行。
+- `redaction.py`：Cookie、Authorization、请求体、响应体、密码、token、DSN、私钥的脱敏。
+
+### 前端
+
+`subprojects/platform/console` 是 React 19 + TypeScript + Vite 实现，使用 React Router、
+TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
+
+- `src/app/App.tsx`：路由外壳，默认落地页为 `/cases`。
+- `src/components/`：应用外壳、状态块（loading/empty/error）、徽章、抽屉、二次确认、分页。
+- `src/features/cases/`：案件队列与案件详情（摘要、建议、时间线、实体、证据、编辑）。
+- `src/features/entities/`：实体抽屉（身份、别名、属性、一跳关系、相关案件）。
+- `src/features/hunt/`：结构化查询表单、结果表、事件详情抽屉、保存查询、受控导出、回放预演。
+- `src/features/approvals/`：审批队列、影响范围、不可逆风险、计划哈希、审批决定。
+- `src/features/detections/`：检测 Finding、案件草案、证据范围和分析师转案。
+- `src/features/system/`：组件健康状态、配置摘要、复制诊断摘要。
+- `src/state/`：角色与时区上下文。
+
+### 演示数据
+
+`subprojects/platform/fixtures/workbench` 由
+`subprojects/platform/scripts/build_workbench_fixtures.py` 确定性生成，`--check` 可验证
+仓库中的文件与生成结果一致。
+
+- 12 个案件，覆盖 open / triage / contained / closed / false_positive 五种状态和
+  critical / high / medium / low / informational 五种严重度。
+- 18 个实体，覆盖 asset、user、ip、device 四种类型，16 条一跳关系。
+- 37 条时间线事件，覆盖 detection、identity、network、endpoint、response、access、policy。
+- 3 个响应计划：R2 待审批、R1 待审批、1 个已审批的 R1 计划（执行状态与审批状态分离）。
+- 8 个健康组件：healthy、degraded、stale、broken、disabled 各有覆盖。
+- 全部使用文档保留 IP 段（192.0.2.0/24、198.51.100.0/24、203.0.113.0/24）和
+  `.example.test` 域名，不含真实姓名、地址、令牌或内部路径。
+
+## 2. 运行模式与权限
+
+| 项目 | 演示模式 | 生产模式 |
+|---|---|---|
+| 依赖 | 无数据库、无消息总线、无容器 | 必须配置外部依赖，缺失时拒绝启动 |
+| 监听地址 | 只允许回环 | 由部署决定 |
+| 身份 | `X-Workbench-Role` 演示角色，前端显示 `DEMO MODE` | 反向代理或 OIDC 注入的身份 |
+| 租户范围 | 演示租户 | 来自受信任的租户头，逐个对象校验 |
+| 演示数据 | 只在 demo 模式加载 | **永不加载**；live 使用已配置的 ClickHouse/PostgreSQL 控制面，存储不可用时返回 `live_store_unavailable` |
+| 会话 | 无 | 由 BFF 负责签发 HttpOnly、Secure、SameSite=Strict Cookie |
+| 回放 | 只允许 dry-run | 没有执行器时一律拒绝，不会返回假成功 |
+| 审计 | 进程内，重启清空 | PostgreSQL 追加写；业务行与审计行同事务提交或回滚 |
+| 响应执行 | 可选 `simulated`，无外部副作用 | 默认关闭；必须注入幂等类型化适配器 |
+| 检测结果 | `WORKBENCH_DETECTION_DATABASE` 可选 | 可选平台 detection SQLite；未配置时返回空队列 |
+
+角色能力：viewer 只读；analyst 可改案件状态与负责人、保存查询、导出 JSONL；responder 可审批
+或拒绝响应计划；admin 可查看审计与数据源配置摘要。所有权限都由服务端判断，前端不隐藏按钮
+来代替服务端授权。
+
+数据源：Edge、Collector、Kafka/Redpanda、ClickHouse、PostgreSQL、Console API。健康页只显示
+配置摘要，密码、token、DSN 与私钥一律脱敏，且不能从界面修改防火墙、服务、证书或存储。
+
+## 2.1 评审问题的修复记录
+
+| 编号 | 问题 | 处理 |
+|---|---|---|
+| 1 | live 模式仍会加载 fixture | `create_app()` 按模式选择仓库：live 使用 `LiveWorkbenchRepository`，不读取 fixture 目录，调用返回 503 `live_store_unavailable`；新增 2 条用例 |
+| 2 | chunked 请求绕过请求体上限 | 中间件在读取请求体的同时累计实际字节数，超限返回 413 `payload_too_large`；新增 2 条用例 |
+| 3 | 真实 replay 假成功 | 真实回放必须有执行器，否则返回 409 `replay_executor_unavailable`；只有执行器真正回放后才写 `replay.executed`，拒绝写 `replay.refused`；`WORKBENCH_REPLAY_ENABLED=true` 直接拒绝启动 |
+| 4 | 审批审计缺失与 `approval.rejectd` 拼写 | 成功写 `approval.approved` / `approval.rejected`，哈希不匹配、重复决策、过期、越权一律写 `approval.refused` 并记录原因；新增 4 条用例 |
+| 5 | 查询超时只是事后检查 | 查询在有界线程池中执行并带真实 deadline，超时返回 503 `query_timeout`；新增 1 条用例 |
+| 6 | 租户范围未绑定身份 | `Principal` 携带租户范围，案件、实体、审批、狩猎、保存查询逐项校验，越权返回 403 `tenant_not_allowed`；新增 5 条用例 |
+| 7 | live 身份与审计字段未接上 | 拒绝审计只使用受信任身份头，不再使用可伪造的 `x-workbench-subject`；`WORKBENCH_SESSION_SECRET` 移除（会话由 BFF 负责）；`WORKBENCH_ALLOWED_ORIGINS` 由 CORS 中间件消费，禁止通配符；新增 3 条用例 |
+| 8 | jsdom 的 Node 版本边界 | 固定 `jsdom@^29`，与 Node 24.13 兼容，`npm ci` 不再产生引擎告警 |
+| 9 | 未知 `/api/v1/*` 被 SPA fallback 吞成 200 HTML | fallback 只对明确的客户端路由前缀生效（`/cases`、`/hunt`、`/approvals`、`/system`），`/api` 命名空间与其他路径一律返回 JSON 404；新增 4 条用例 |
+| 10 | 请求体限额读完整个 chunked body 才拒绝 | 累计字节数刚超过预算即停止读取并返回 413，不再缓存后续分块；新增 1 条用例（断言读取的分块数 ≤ 10/64） |
+| 11 | 查询超时不能取消阻塞适配器、任务队列无上限 | 引入准入信号量（运行中 + 排队 ≤ 8），槽位由适配器返回时释放；饱和时立即返回 503 `query_capacity`，并记录容量告警日志；deadline 继续下沉到适配器；新增 1 条用例 |
+| 12 | 审批决策说明未进入审计条目 | 成功与拒绝的 `new_summary` 都带上限 500 字符的决策说明（经审计层脱敏）；新增 1 条用例 |
+| 13 | 日志脱敏 Filter 未接线 | `install_redaction_filter()` 注册到包 logger、根 logger 及其 handler、uvicorn 各 logger；新增 2 条用例 |
+| 14 | 配置测试仍引用已移除的 `WORKBENCH_SESSION_SECRET` | 测试改为断言真实契约：会话由 BFF 负责、本服务不读取该变量；补充通配符来源与来源列表解析用例 |
+| 15 | 查询准入信号量泄漏（排队中被 cancel 的 Future 永不释放槽位） | 槽位释放改到 `future.add_done_callback()`，完成、异常、排队取消三种情况都只释放一次；`/api/v1/session` 与健康接口暴露 `query_capacity`；新增 4 条回归用例（含「容量必须恢复」「恢复后再次查询必须 200」） |
+| 16 | 容量/安全测试未断言查询成功，掩盖了污染 | 新增 `QueryResponseTests`：查询、导出、回放预演必须返回 200 与数据行；容量用例改为断言饱和拒绝后**必须恢复**并可再次成功查询 |
+| 17 | 前端会话契约落后于后端 | 会话载荷新增租户范围与查询容量；外壳显示租户范围，Hunt 页显示查询预算并在被限流/超时后提供**Retry** 操作；新增 3 条前端用例 |
+| 18 | Hunt 硬编码 `tenant-demo` | 租户改为取自会话作用域（`session.tenants[0]`），操作员显式输入或 URL 指定的租户优先；作用域未知时禁用提交并提示；空租户不会被静默回退；新增 3 条用例 |
+| 19 | 会话请求失败时退回演示 UI | `isDemo` 只在会话明确为 demo 时成立；会话缺失显示 `loading…`，失败显示 `unavailable` 与横幅，且**不出现 DEMO MODE 徽标与角色切换器**；新增 2 条用例 |
+| 20 | 类型契约缺口与可重复提交 | `HealthPayload.api.query_capacity`、`ReplayPreview.replayed/duplicates` 补齐；系统健康页展示查询预算；Hunt 的 Retry 在查询进行中禁用，避免重复提交；新增 1 条用例 |
+| 21 | 重启命令写错文件名 | 新增 `scripts/stop_workbench_demo.ps1` 与 `.sh`：先判断监听进程是否存在再停止，端口可指定；启动脚本为 `start_workbench_demo.ps1` |
+| 22 | Live 模式界面权限按本地角色计算 | 能力判断改用「会话生效角色」：demo 用本地角色，live 用 `session.role`，会话未知时按最低权限 viewer；新增 4 条 Live viewer 回归用例（案件编辑、审批决策、导出按钮均不可用） |
+| 23 | 刷新失败仍显示旧身份 | 会话刷新失败时显式清空会话对象，界面退回「安全模式未知」，不再显示旧租户、旧角色与 DEMO MODE 徽标；新增 1 条「先成功后刷新失败」用例 |
+| 24 | Retry 重复提交错误的动作 | 记录失败来源（查询 / 预演 / 回放），Retry 按来源重试对应动作并显示区分标签；新增 2 条用例 |
+| 25 | Hunt 的 Admin 宽时间窗仍用本地角色 | Hunt 的宽窗口确认框与 7 天窗口校验改用会话生效角色：Live admin 可用宽窗口，Live viewer 即使本地残留 admin 角色也不会看到该控件且请求被客户端拒绝；新增 3 条用例（Live admin 宽窗口、Live viewer 残留 admin、demo admin 保留能力） |
+| 26 | 前端缺少语言包 | 新增 `src/i18n/`：英文为契约、中文包必须覆盖全部 key（缺失即编译失败）；头部新增语言切换器并持久化到 `localStorage`；全部界面文案、无障碍标签、时间戳区域格式随之切换；新增 5 条用例（英文默认、切中文、列表翻译、偏好持久化、文档 lang 属性） |
+| 26 | Live 审计仍是进程内状态且业务写入与审计非原子 | Live 使用 PostgreSQL `workbench_audit_log`；案件修改、审批和保存查询在同一事务中写业务行与审计行，任一写入失败全部回滚。导出、预演和回放仍需审计可用；真实回放在执行器运行前检查。`WORKBENCH_AUDIT_DSN` 必须与控制面 DSN 一致；新增强制审计失败回滚、审批拒绝审计和持久化行映射测试 |
+| 27 | 审批后没有类型化响应执行器 | 新增 `/approvals/{id}/execute`：仅执行已批准且未过期计划，校验服务端计划哈希和确定性确认串；Responder 可执行，R3 还要求 Admin 与不可逆风险确认；先原子持久化 `queued` 与审计，再调用适配器；成功/失败/尝试次数和错误码持久化，重试复用同一 `execution_id`。Demo 提供无副作用模拟器，Live 默认关闭 |
+| 28 | 检测 Finding 只能通过 CLI 查看，无法进入工作台 | 新增租户隔离的 `/findings`、`/case-drafts` 和分析师 `promote` 接口；草案转正式 `triage` 案件，使用确定性 case ID 保持幂等，首次创建写 `case.created` 审计；前端新增 Detections 页面展示规则版本、ATT&CK、证据、实体和草案，不自动执行响应 |
+| 29 | 检测只能一次性运行，进程重启会重复或漏处理 | 新增 `DetectionRunner` 和 `detect --watch`；checkpoint 持久化在 detection SQLite，按最大规则窗口回看迟到事件，先幂等 upsert Finding/草案再推进水位；新增 3 条运行器测试 |
+| 30 | 只有事件信封，没有多源接入的受控字段边界 | 新增 IdP、EDR、网络和云审计 canonical adapters；拒绝未知字段和自由命令，统一映射实体、事件类别、证据引用和 ATT&CK 候选；新增 `normalize-source` CLI 与首条跨源攻击链测试 |
+
+## 3. 已知限制
+
+- 演示模式下的案件修改、保存查询和审计日志仍保存在内存中，重启后回到初始状态。
+- 2A 已加入 ClickHouse 遥测与 PostgreSQL 实体/控制面适配器；本机已用一次性
+  PostgreSQL/ClickHouse 容器完成真实 schema、读路径、案件更新、保存查询和审批决策
+  smoke。该验证不代表生产规模或故障演练通过。
+- 2B 已把 deadline 下沉到 ClickHouse HTTP 请求和 `max_execution_time`；数据库连接层仍受
+  服务端和网络栈的超时语义约束，尚未完成故障注入和长时间运行验证。
+- Live 时间线当前要求归一化事件在 `extensions.case_id` 或
+  `extensions.workbench_case_id` 中带案件关联；事件到案件的独立关联表和写入流程仍未实现。
+- 仓库没有内置生产 EDR、IdP、防火墙或凭据轮换适配器。Live 响应执行必须由部署注入符合
+  `ResponseExecutor` 协议、支持稳定执行 ID 幂等语义的适配器。
+- 外部副作用完成后若进程中断或完成审计失败，执行保持 `queued`；适配器异常时记为
+  `unknown`。当前在五分钟租约后允许使用同一执行 ID 重试，但尚无自动对账器和人工关闭流程。
+- 移动端只保证关键信息可读，不提供完整调查操作。
+- 演示模式审计仍在进程内；Live 已使用 PostgreSQL，但当前只是应用层 append-only。
+  数据库管理员仍可改写记录，哈希链、WORM、独立外送和保留策略尚未实现。
+- 原子管理写要求审计与控制面位于同一个 PostgreSQL 数据库，因此当前不允许独立审计 DSN。
+  独立审计存储、哈希链和 WORM 需要后续通过受审计的复制/导出链路实现。
+- 检测队列默认是空的；只有配置 `WORKBENCH_DETECTION_DATABASE` 并写入平台 detection
+  SQLite 后才会显示 Finding。M2.1 仍只有 5 条初始 P0 规则，不连接真实 IdP/EDR/网络源。
+- 持续检测目前基于 SQLite QueryService；ClickHouse 生产源可复用 `EventQueryService` 接口，
+  但尚未完成跨源 connector、调度 HA、死信重试和检测 SLO 演练。
+- 演示模式单租户；多租户范围校验已实现，但只有 live 模式才有多租户身份来源。
+
+## 4. 验证命令与结果
+
+```powershell
+# 后端
+cd subprojects/platform/console-api
+python -m unittest discover -s tests -v      # 205 passed, 6 skipped
+$env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
+python -m unittest tests.test_atomic_audit_postgres -v  # 6 passed against PostgreSQL
+# Full suite with that DSN and the console bundle built: 211 passed
+python -m ruff check highwall_console_api tests   # All checks passed
+python -m mypy highwall_console_api                 # Success: 32 source files
+
+# 演示数据一致性
+cd subprojects/platform
+python scripts/build_workbench_fixtures.py --check  # fixtures are up to date
+
+# 平台原有实现未受影响
+cd subprojects/platform
+python -m unittest discover -s tests -v      # 103 passed
+python -m ruff check highwall_platform tests # All checks passed
+python -m mypy                               # Success: 22 source files
+
+# 前端
+cd subprojects/platform/console
+npm ci
+npm run lint            # eslint . 无告警
+npm run typecheck       # tsc --noEmit 无错误
+npm run test            # 11 个文件 / 49 个用例全部通过
+npm run build           # vite build 成功
+npm run test:e2e        # 30 个用例全部通过（10 个场景 x 3 个视口）
+```
+
+Playwright 截图输出目录：`subprojects/platform/console/playwright-artifacts/screenshots/`。
+该目录已被 `.gitignore` 忽略，不会进入仓库。
+
+演示模式一条命令启动：
+
+```powershell
+pwsh subprojects/platform/scripts/start_workbench_demo.ps1
+```
+
+该脚本在没有 `console/dist` 时先执行 `npm ci && npm run build`，然后由同一个进程在
+`http://127.0.0.1:18093/` 提供控制台页面和 `/api/v1` 接口。
+
+## 5. 相关文档
+
+- [`../subprojects/platform/console-api/README.md`](../subprojects/platform/console-api/README.md)
+- [`../subprojects/platform/console/README.md`](../subprojects/platform/console/README.md)
+- [`APT-M1-SERVICE-BOUNDARIES.md`](APT-M1-SERVICE-BOUNDARIES.md)

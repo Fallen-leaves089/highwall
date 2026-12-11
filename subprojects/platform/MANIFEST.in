@@ -1,0 +1,4 @@
+include LICENSE NOTICE README.md pyproject.toml
+recursive-include highwall_platform *.py *.json py.typed
+prune tests
+global-exclude __pycache__ *.py[cod] *.egg-info

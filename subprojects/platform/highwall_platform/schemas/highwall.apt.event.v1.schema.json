@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Fallen-leaves089/highwall/schemas/highwall.apt.event.v1.schema.json",
+  "title": "HighWall APT Platform Event Envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "tenant_id",
+    "source_id",
+    "source_type",
+    "source_event_id",
+    "event_class",
+    "observed_at",
+    "ingested_at",
+    "connection_id",
+    "request_id",
+    "trace_id",
+    "entities",
+    "technique_candidates",
+    "raw_ref",
+    "integrity_digest",
+    "extensions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "highwall.apt.event.v1"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^evt_[A-Za-z0-9][A-Za-z0-9_-]{7,95}$"
+    },
+    "tenant_id": {
+      "$ref": "#/$defs/safeId"
+    },
+    "source_id": {
+      "$ref": "#/$defs/safeId"
+    },
+    "source_type": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "source_event_id": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "event_class": {
+      "type": "string",
+      "enum": [
+        "api_activity",
+        "authentication",
+        "authentication_observation",
+        "cloud_resource",
+        "deception_hit",
+        "detection_finding",
+        "dns_activity",
+        "endpoint_isolation",
+        "file_activity",
+        "group_membership",
+        "http_activity",
+        "iam_change",
+        "identity_risk",
+        "network_activity",
+        "network_connection",
+        "network_detection",
+        "network_flow",
+        "policy_decision",
+        "process_activity",
+        "registry_activity",
+        "resource_event",
+        "security_control",
+        "session",
+        "storage_access",
+        "user_inventory"
+      ]
+    },
+    "observed_at": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "ingested_at": {
+      "$ref": "#/$defs/utcTimestamp"
+    },
+    "connection_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "request_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "trace_id": {
+      "type": "string",
+      "pattern": "^$|^[0-9a-f]{32}$"
+    },
+    "entities": {
+      "type": "object",
+      "maxProperties": 64
+    },
+    "technique_candidates": {
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^T\\d{4}(?:\\.\\d{3})?$"
+      }
+    },
+    "raw_ref": {
+      "type": "string",
+      "maxLength": 2048
+    },
+    "integrity_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "extensions": {
+      "type": "object",
+      "maxProperties": 64
+    }
+  },
+  "$defs": {
+    "safeId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+    },
+    "utcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    }
+  }
+}

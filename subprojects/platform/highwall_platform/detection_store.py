@@ -1,0 +1,400 @@
+"""Bounded SQLite persistence for findings and case drafts."""
+
+from __future__ import annotations
+
+import sqlite3
+import stat
+import threading
+from pathlib import Path
+from typing import Iterable
+
+from .detection import CaseDraft, DetectionFinding, DetectionRun
+from .jsonutil import JsonValidationError, loads_strict
+
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+class DetectionStoreError(RuntimeError):
+    """Raised when detection state cannot be stored safely."""
+
+
+class DetectionStore:
+    """Store findings and case drafts without coupling to the event store."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path).expanduser().resolve()
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._check_regular_target(self.path)
+        self._lock = threading.Lock()
+        try:
+            self._connection = sqlite3.connect(
+                str(self.path),
+                timeout=10,
+                isolation_level=None,
+                check_same_thread=False,
+            )
+            self._connection.row_factory = sqlite3.Row
+            self._connection.execute("PRAGMA journal_mode=WAL")
+            self._connection.execute("PRAGMA synchronous=FULL")
+            self._connection.execute("PRAGMA foreign_keys=ON")
+            self._connection.execute("PRAGMA trusted_schema=OFF")
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS findings (
+                    finding_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    rule_id TEXT NOT NULL,
+                    priority TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    window_start TEXT NOT NULL,
+                    window_end TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS findings_tenant_idx "
+                "ON findings(tenant_id, status, window_start, finding_id)"
+            )
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS case_drafts (
+                    case_draft_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    window_start TEXT NOT NULL,
+                    window_end TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS case_drafts_tenant_idx "
+                "ON case_drafts(tenant_id, status, window_start, case_draft_id)"
+            )
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS detection_checkpoints (
+                    tenant_id TEXT PRIMARY KEY,
+                    observed_at TEXT NOT NULL,
+                    event_id TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("cannot initialize detection store") from exc
+
+    def put(self, finding: DetectionFinding) -> None:
+        self.put_many([finding])
+
+    def put_many(self, findings: Iterable[DetectionFinding]) -> int:
+        materialized = list(findings)
+        if not materialized:
+            return 0
+        try:
+            with self._lock:
+                self._connection.execute("BEGIN IMMEDIATE")
+                try:
+                    for finding in materialized:
+                        payload = _json_string(finding.to_mapping())
+                        self._connection.execute(
+                            """
+                            INSERT INTO findings(
+                                finding_id, tenant_id, rule_id, priority, status,
+                                window_start, window_end, payload, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(finding_id) DO UPDATE SET
+                                tenant_id = excluded.tenant_id,
+                                rule_id = excluded.rule_id,
+                                priority = excluded.priority,
+                                status = excluded.status,
+                                window_start = excluded.window_start,
+                                window_end = excluded.window_end,
+                                payload = excluded.payload,
+                                updated_at = excluded.updated_at
+                            """,
+                            (
+                                finding.finding_id,
+                                finding.tenant_id,
+                                finding.rule_id,
+                                finding.priority,
+                                finding.status,
+                                finding.window_start,
+                                finding.window_end,
+                                payload,
+                                finding.created_at,
+                            ),
+                        )
+                    self._connection.execute("COMMIT")
+                except Exception:
+                    self._connection.execute("ROLLBACK")
+                    raise
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("detection finding write failed") from exc
+        return len(materialized)
+
+    def put_case_draft(self, draft: CaseDraft) -> None:
+        self.put_case_drafts([draft])
+
+    def put_case_drafts(self, drafts: Iterable[CaseDraft]) -> int:
+        materialized = list(drafts)
+        if not materialized:
+            return 0
+        try:
+            with self._lock:
+                self._connection.execute("BEGIN IMMEDIATE")
+                try:
+                    for draft in materialized:
+                        self._connection.execute(
+                            """
+                            INSERT INTO case_drafts(
+                                case_draft_id, tenant_id, severity, status,
+                                window_start, window_end, payload, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(case_draft_id) DO UPDATE SET
+                                tenant_id = excluded.tenant_id,
+                                severity = excluded.severity,
+                                status = excluded.status,
+                                window_start = excluded.window_start,
+                                window_end = excluded.window_end,
+                                payload = excluded.payload,
+                                updated_at = excluded.updated_at
+                            """,
+                            (
+                                draft.case_draft_id,
+                                draft.tenant_id,
+                                draft.severity,
+                                draft.status,
+                                draft.window_start,
+                                draft.window_end,
+                                _json_string(draft.to_mapping()),
+                                draft.created_at,
+                            ),
+                        )
+                    self._connection.execute("COMMIT")
+                except Exception:
+                    self._connection.execute("ROLLBACK")
+                    raise
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("case draft write failed") from exc
+        return len(materialized)
+
+    def put_run(self, run: DetectionRun) -> None:
+        self.put_many(run.findings)
+        self.put_case_drafts(run.case_drafts)
+
+    def get_checkpoint(self, *, tenant_id: str) -> tuple[str, str] | None:
+        _validate_tenant(tenant_id)
+        try:
+            with self._lock:
+                row = self._connection.execute(
+                    "SELECT observed_at, event_id FROM detection_checkpoints WHERE tenant_id = ?",
+                    (tenant_id,),
+                ).fetchone()
+            return None if row is None else (str(row["observed_at"]), str(row["event_id"]))
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("detection checkpoint read failed") from exc
+
+    def set_checkpoint(self, *, tenant_id: str, observed_at: str, event_id: str, updated_at: str) -> None:
+        _validate_tenant(tenant_id)
+        try:
+            with self._lock:
+                self._connection.execute(
+                    """
+                    INSERT INTO detection_checkpoints(tenant_id, observed_at, event_id, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(tenant_id) DO UPDATE SET
+                        observed_at = excluded.observed_at,
+                        event_id = excluded.event_id,
+                        updated_at = excluded.updated_at
+                    """,
+                    (tenant_id, observed_at, event_id, updated_at),
+                )
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("detection checkpoint write failed") from exc
+
+    def list_findings(
+        self,
+        *,
+        tenant_id: str,
+        status: str = "",
+        rule_id: str = "",
+        limit: int = 500,
+    ) -> list[DetectionFinding]:
+        _validate_tenant(tenant_id)
+        clauses = ["tenant_id = ?"]
+        parameters: list[object] = [tenant_id]
+        if status:
+            clauses.append("status = ?")
+            parameters.append(status)
+        if rule_id:
+            clauses.append("rule_id = ?")
+            parameters.append(rule_id)
+        parameters.append(max(1, min(limit, 5000)))
+        try:
+            with self._lock:
+                rows = self._connection.execute(
+                    "SELECT payload FROM findings WHERE "
+                    + " AND ".join(clauses)
+                    + " ORDER BY window_start DESC, finding_id DESC LIMIT ?",
+                    parameters,
+                ).fetchall()
+            return [_finding_from_payload(str(row["payload"])) for row in rows]
+        except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
+            raise DetectionStoreError("finding read failed") from exc
+
+    def list_case_drafts(
+        self,
+        *,
+        tenant_id: str,
+        status: str = "",
+        limit: int = 500,
+    ) -> list[CaseDraft]:
+        _validate_tenant(tenant_id)
+        clauses = ["tenant_id = ?"]
+        parameters: list[object] = [tenant_id]
+        if status:
+            clauses.append("status = ?")
+            parameters.append(status)
+        parameters.append(max(1, min(limit, 5000)))
+        try:
+            with self._lock:
+                rows = self._connection.execute(
+                    "SELECT payload FROM case_drafts WHERE "
+                    + " AND ".join(clauses)
+                    + " ORDER BY window_start DESC, case_draft_id DESC LIMIT ?",
+                    parameters,
+                ).fetchall()
+            return [_case_draft_from_payload(str(row["payload"])) for row in rows]
+        except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
+            raise DetectionStoreError("case draft read failed") from exc
+
+    def get_case_draft(self, draft_id: str, *, tenant_id: str) -> CaseDraft | None:
+        _validate_tenant(tenant_id)
+        try:
+            with self._lock:
+                row = self._connection.execute(
+                    "SELECT payload FROM case_drafts WHERE tenant_id = ? AND case_draft_id = ?",
+                    (tenant_id, draft_id),
+                ).fetchone()
+            return None if row is None else _case_draft_from_payload(str(row["payload"]))
+        except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
+            raise DetectionStoreError("case draft read failed") from exc
+
+    def health(self) -> dict[str, object]:
+        try:
+            with self._lock:
+                findings = int(self._connection.execute("SELECT COUNT(*) FROM findings").fetchone()[0])
+                drafts = int(self._connection.execute("SELECT COUNT(*) FROM case_drafts").fetchone()[0])
+            return {
+                "status": "ok",
+                "findings": findings,
+                "case_drafts": drafts,
+                "backend": "sqlite",
+            }
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("detection store health check failed") from exc
+
+    def close(self) -> None:
+        with self._lock:
+            self._connection.close()
+
+    def __enter__(self) -> "DetectionStore":
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        self.close()
+
+    @staticmethod
+    def _check_regular_target(path: Path) -> None:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise DetectionStoreError("detection store path cannot be inspected") from exc
+        attributes = getattr(info, "st_file_attributes", 0)
+        if stat.S_ISLNK(info.st_mode) or attributes & _FILE_ATTRIBUTE_REPARSE_POINT:
+            raise DetectionStoreError("detection store path must not be a symbolic link or reparse point")
+        if not stat.S_ISREG(info.st_mode):
+            raise DetectionStoreError("detection store path must be a regular file")
+
+
+def _finding_from_payload(payload: str) -> DetectionFinding:
+    value = loads_strict(payload)
+    if not isinstance(value, dict):
+        raise DetectionStoreError("stored finding is not an object")
+    return DetectionFinding(
+        finding_id=str(value["finding_id"]),
+        tenant_id=str(value["tenant_id"]),
+        rule_id=str(value["rule_id"]),
+        rule_version=int(value["rule_version"]),
+        title=str(value["title"]),
+        description=str(value["description"]),
+        priority=str(value["priority"]),
+        tactics=tuple(str(item) for item in value["tactics"]),
+        techniques=tuple(str(item) for item in value["techniques"]),
+        data_sources=tuple(str(item) for item in value["data_sources"]),
+        entity_ids=tuple(str(item) for item in value["entity_ids"]),
+        event_ids=tuple(str(item) for item in value["event_ids"]),
+        evidence=tuple(
+            _evidence_from_mapping(item)
+            for item in value["evidence"]
+            if isinstance(item, dict)
+        ),
+        group_key=tuple(str(item) for item in value["group_key"]),
+        window_start=str(value["window_start"]),
+        window_end=str(value["window_end"]),
+        score=int(value["score"]),
+        confidence=float(value["confidence"]),
+        status=str(value.get("status", "open")),
+        created_at=str(value["created_at"]),
+    )
+
+
+def _evidence_from_mapping(value: dict[str, object]):
+    from .detection import FindingEvidence
+
+    return FindingEvidence(
+        event_id=str(value["event_id"]),
+        observed_at=str(value["observed_at"]),
+        source_id=str(value["source_id"]),
+        event_class=str(value["event_class"]),
+    )
+
+
+def _case_draft_from_payload(payload: str) -> CaseDraft:
+    value = loads_strict(payload)
+    if not isinstance(value, dict):
+        raise DetectionStoreError("stored case draft is not an object")
+    return CaseDraft(
+        case_draft_id=str(value["case_draft_id"]),
+        tenant_id=str(value["tenant_id"]),
+        title=str(value["title"]),
+        summary=str(value["summary"]),
+        severity=str(value["severity"]),
+        finding_ids=tuple(str(item) for item in value["finding_ids"]),
+        entity_ids=tuple(str(item) for item in value["entity_ids"]),
+        window_start=str(value["window_start"]),
+        window_end=str(value["window_end"]),
+        status=str(value.get("status", "draft")),
+        created_at=str(value["created_at"]),
+    )
+
+
+def _json_string(value: object) -> str:
+    import json
+
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _validate_tenant(value: str) -> None:
+    if not isinstance(value, str) or not value or len(value) > 128:
+        raise DetectionStoreError("tenant_id must be a non-empty string")
+
+
+__all__ = ["DetectionStore", "DetectionStoreError"]

@@ -1,6 +1,19 @@
 # HighWall 子项目
 
-本目录存放与 HighWall 同仓库、但可以独立安装和测试的子系统。当前包含 L4Wall `0.1.0`、L5Wall `0.2.1` 和原生核心 `0.13.0-dev0`。
+本目录存放与 HighWall 同仓库、但可以独立安装和测试的子系统。当前包含 L4Wall `0.1.0`、L5Wall `0.2.1`、原生核心 `0.13.0-dev0` 和 APT Platform M1 参考实现 `0.1.0.dev0`。
+
+## APT Platform
+
+`platform/` 是完整 APT 平台的 M1 参考实现，当前包含版本化事件信封、HighWall 审计归一化、可重启的审计跟随/轮转感知与批量投递、SQLite 本地存储、ClickHouse 生产遥测适配器、可选 Kafka/Redpanda 事件总线、可选 PostgreSQL 实体图谱、查询/回放服务、带认证/大小/批次限制的 JSON 采集入口、M2.1 声明式检测与案件草案关联、M2.3 IdP/EDR/网络/云审计 canonical adapters，以及 APT Workbench 的案件控制台、同事务审计和类型化响应动作网关。它仍不包含完整跨源战役关联或生产 EDR/IdP/防火墙执行适配器，不能按完整 APT 平台宣传。
+
+```powershell
+cd subprojects/platform
+python -m unittest discover -s tests -q
+python -m ruff check highwall_platform tests
+python -m mypy
+```
+
+平台边界见 [`../docs/APT-PLATFORM-ARCHITECTURE.md`](../docs/APT-PLATFORM-ARCHITECTURE.md) 和 [`platform/README.md`](platform/README.md)。
 
 ## L4Wall
 

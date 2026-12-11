@@ -1,0 +1,134 @@
+"""Read and promote detection findings into Workbench cases."""
+
+from __future__ import annotations
+
+import hashlib
+
+from fastapi import APIRouter, Depends, Query
+
+from ..audit import AuditIntent, AuditLog
+from ..auth import ROLE_ANALYST, Principal, require_role
+from ..deps import get_audit, get_detection_repository, get_principal, get_repository, get_request_id
+from ..detection_repository import DetectionRepository
+from ..errors import NotFound, ValidationFailed
+from ..models import Severity
+from ..repositories.base import WorkbenchRepository
+from ..responses import envelope, list_envelope
+
+router = APIRouter(tags=["detections"])
+
+
+@router.get("/findings")
+def list_findings(
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    principal: Principal = Depends(get_principal),
+    status: str = Query(default="", max_length=32),
+    rule_id: str = Query(default="", max_length=128),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, object]:
+    """Return tenant-scoped detection findings."""
+
+    data = detection.list_findings(
+        tenant_ids=principal.tenants,
+        status=status,
+        rule_id=rule_id,
+        limit=limit,
+    )
+    return list_envelope(data, request_id, page=1, page_size=len(data), total=len(data))
+
+
+@router.get("/case-drafts")
+def list_case_drafts(
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    principal: Principal = Depends(get_principal),
+    status: str = Query(default="", max_length=32),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, object]:
+    """Return tenant-scoped detection case drafts."""
+
+    data = detection.list_case_drafts(
+        tenant_ids=principal.tenants,
+        status=status,
+        limit=limit,
+    )
+    return list_envelope(data, request_id, page=1, page_size=len(data), total=len(data))
+
+
+@router.post("/case-drafts/{draft_id}/promote")
+def promote_case_draft(
+    draft_id: str,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    repository: WorkbenchRepository = Depends(get_repository),
+    audit: AuditLog = Depends(get_audit),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, object]:
+    """Promote one draft into an idempotent Workbench case."""
+
+    require_role(principal, ROLE_ANALYST)
+    draft = detection.get_case_draft(draft_id, tenant_ids=principal.tenants)
+    if draft is None:
+        raise NotFound("The requested detection case draft does not exist.")
+    tenant_id = str(draft.get("tenant_id", ""))
+    if tenant_id not in principal.tenants:
+        raise NotFound("The requested detection case draft does not exist.")
+    try:
+        severity = Severity(str(draft.get("severity", "")))
+    except ValueError as exc:
+        raise ValidationFailed("The detection case draft has an invalid severity.") from exc
+    finding_ids = [str(item) for item in draft.get("finding_ids", [])]
+    entity_ids = [str(item) for item in draft.get("entity_ids", [])]
+    title = str(draft.get("title", "Detection case draft"))[:200]
+    summary = str(draft.get("summary", ""))[:4000]
+    case_id = "case-draft-" + hashlib.sha256(draft_id.encode("utf-8")).hexdigest()[:24]
+
+    def audit_intent(case: object) -> AuditIntent:
+        return AuditIntent(
+            request_id=request_id,
+            actor=principal.subject,
+            role=principal.role,
+            action="case.created",
+            scope="case",
+            object_id=str(getattr(case, "case_id", case_id)),
+            old_summary=f"detection_draft={draft_id}",
+            new_summary=f"findings={len(finding_ids)} entities={len(entity_ids)}",
+        )
+
+    if bool(getattr(repository, "supports_atomic_audit", False)):
+        case, created = repository.create_case(
+            case_id=case_id,
+            tenant_id=tenant_id,
+            title=title,
+            summary=summary,
+            severity=severity,
+            owner=principal.subject,
+            affected_entity_ids=entity_ids,
+            evidence_count=len(finding_ids),
+            tenant_ids=principal.tenants,
+            audit_factory=audit_intent,
+        )
+    else:
+        audit.ensure_available()
+        case, created = repository.create_case(
+            case_id=case_id,
+            tenant_id=tenant_id,
+            title=title,
+            summary=summary,
+            severity=severity,
+            owner=principal.subject,
+            affected_entity_ids=entity_ids,
+            evidence_count=len(finding_ids),
+            tenant_ids=principal.tenants,
+        )
+        if created:
+            audit.record_intent(audit_intent(case))
+    return envelope(
+        {
+            "case": case.model_dump(mode="json"),
+            "case_draft_id": draft_id,
+            "created": created,
+        },
+        request_id,
+    )
