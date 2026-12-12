@@ -39,6 +39,7 @@ from .detection_runner import DetectionRunner, DetectionRunnerError, DetectionRu
 from .detection_store import DetectionStore, DetectionStoreError
 from .event import EventEnvelope, EventValidationError
 from .http_pull import HttpJsonPullConnector, HttpPullError, HttpPullResult
+from .intel_store import IntelIndicator, IntelStore, IntelStoreError
 from .jsonutil import JsonValidationError, loads_strict
 from .kafka_bus import KafkaBusConfig, KafkaEventBus
 from .normalize import normalize_highwall_audit
@@ -99,6 +100,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_connectors(args)
         if args.command == "pull-http":
             return _pull_http(args)
+        if args.command == "intel-import":
+            return _intel_import(args)
     except (
         CollectorConfigError,
         ClickHouseStoreError,
@@ -114,6 +117,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ConnectorManifestError,
         CampaignError,
         HttpPullError,
+        IntelStoreError,
         EventValidationError,
         JsonValidationError,
         QueryError,
@@ -307,6 +311,15 @@ def _build_parser() -> argparse.ArgumentParser:
     pull_http.add_argument("--json", action="store_true")
     pull_http.add_argument("--summary-only", action="store_true")
     pull_http.add_argument("--fail-on-degraded", action="store_true")
+
+    intel_import = subparsers.add_parser(
+        "intel-import",
+        help="import tenant-scoped threat intelligence indicators",
+    )
+    intel_import.add_argument("--database", required=True)
+    intel_import.add_argument("--tenant-id", required=True)
+    intel_import.add_argument("--input", required=True)
+    intel_import.add_argument("--json", action="store_true")
     return parser
 
 
@@ -1030,6 +1043,45 @@ def _print_http_pull_error(error: HttpPullError, *, json_output: bool) -> None:
             f"status={error.status or '-'}",
             flush=True,
         )
+
+
+def _intel_import(args: argparse.Namespace) -> int:
+    path = Path(args.input)
+    indicators: list[IntelIndicator] = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                value = loads_strict(line)
+                if not isinstance(value, dict):
+                    raise IntelStoreError("indicator record must be an object")
+                indicators.append(
+                    IntelIndicator(
+                        tenant_id=args.tenant_id,
+                        indicator_type=str(value.get("indicator_type", "")),
+                        value=str(value.get("value", "")),
+                        severity=str(value.get("severity", "")),
+                        confidence=float(value.get("confidence", 0.0)),
+                        source=str(value.get("source", "")),
+                        first_seen=str(value.get("first_seen", "")),
+                        last_seen=str(value.get("last_seen", "")),
+                        expires_at=str(value.get("expires_at", "")),
+                        description=str(value.get("description", "")),
+                        tags=tuple(str(item) for item in value.get("tags", [])),
+                    )
+                )
+            except (JsonValidationError, IntelStoreError, TypeError, ValueError) as exc:
+                raise ValueError(f"{path}:{line_number}: {exc}") from exc
+    with IntelStore(args.database) as store:
+        inserted = store.put_many(indicators)
+        health = store.health()
+    payload = {"imported": inserted, "store": health}
+    if args.json:
+        print(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+    else:
+        print(f"imported={inserted} indicators={health['indicators']}")
+    return 0
 
 
 def _load_audit_events(args: argparse.Namespace) -> list[EventEnvelope]:

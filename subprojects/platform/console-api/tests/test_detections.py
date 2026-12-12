@@ -56,7 +56,7 @@ class FakeDetectionRepository:
                 "summary": "3 findings across 3 rules and 3 ATT&CK techniques.",
                 "severity": "critical",
                 "finding_ids": ["finding_test", "finding_b", "finding_c"],
-                "entity_ids": ["asset-web-public"],
+                "entity_ids": ["asset-web-public", "ip-203.0.113.10"],
                 "techniques": ["T1059", "T1071.001", "T1595"],
                 "first_seen": "2026-12-01T10:00:00.000Z",
                 "last_seen": "2026-12-10T10:05:00.000Z",
@@ -108,11 +108,39 @@ class FakeDetectionRepository:
         return None
 
 
+class FakeIntelRepository:
+    available = True
+
+    def match(self, *, tenant_ids, values, at):
+        del at
+        if "tenant-demo" not in tenant_ids or "203.0.113.10" not in values.get("ip", set()):
+            return []
+        return [
+            {
+                "indicator_id": "intel_test",
+                "tenant_id": "tenant-demo",
+                "indicator_type": "ip",
+                "value": "203.0.113.10",
+                "severity": "critical",
+                "confidence": 0.99,
+                "source": "test-intel",
+                "first_seen": "2026-12-01T00:00:00.000Z",
+                "last_seen": "2026-12-12T00:00:00.000Z",
+                "expires_at": "",
+                "tags": ["apt-test"],
+            }
+        ]
+
+    def close(self):
+        return None
+
+
 class DetectionApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client: TestClient = build_client()
         self.detection = FakeDetectionRepository()
         self.client.app.state.detection_repository = self.detection
+        self.client.app.state.intel_repository = FakeIntelRepository()
 
     def test_findings_are_tenant_scoped(self) -> None:
         response = self.client.get("/api/v1/findings", headers=role_headers("viewer"))
@@ -144,7 +172,7 @@ class DetectionApiTests(unittest.TestCase):
         data = response.json()["data"]
         self.assertEqual(data["campaign"]["campaign_id"], "campaign_test")
         self.assertEqual(data["summary"]["finding_count"], 1)
-        self.assertEqual(data["summary"]["entity_count"], 1)
+        self.assertEqual(data["summary"]["entity_count"], 2)
         self.assertEqual(data["summary"]["related_campaign_count"], 1)
         self.assertIn(
             "asset-web-public",
@@ -189,6 +217,18 @@ class DetectionApiTests(unittest.TestCase):
         )
         self.assertEqual(invalid.status_code, 422)
 
+    def test_campaign_intel_matches_entity_aliases(self) -> None:
+        response = self.client.get(
+            "/api/v1/campaigns/campaign_test/intel",
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()["data"]
+        self.assertTrue(data["intel_available"])
+        self.assertEqual(data["summary"]["indicator_count"], 1)
+        self.assertEqual(data["matches"][0]["severity"], "critical")
+        self.assertEqual(data["matches"][0]["matched_entity_ids"], ["ip-203.0.113.10"])
+
     def test_analyst_promotes_campaign_idempotently(self) -> None:
         first = self.client.post(
             "/api/v1/campaigns/campaign_test/promote",
@@ -199,7 +239,10 @@ class DetectionApiTests(unittest.TestCase):
         self.assertTrue(payload["created"])
         self.assertEqual(payload["campaign_id"], "campaign_test")
         self.assertEqual(payload["case"]["severity"], "critical")
-        self.assertEqual(payload["case"]["affected_entity_ids"], ["asset-web-public"])
+        self.assertEqual(
+            payload["case"]["affected_entity_ids"],
+            ["asset-web-public", "ip-203.0.113.10"],
+        )
 
         second = self.client.post(
             "/api/v1/campaigns/campaign_test/promote",

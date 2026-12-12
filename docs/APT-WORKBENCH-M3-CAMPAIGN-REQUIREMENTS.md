@@ -12,6 +12,7 @@ GET /api/v1/campaigns/{campaign_id}
 GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25
 GET /api/v1/campaigns/{campaign_id}/timeline
 GET /api/v1/campaigns/{campaign_id}/graph/paths?source_entity_id=...&target_entity_id=...
+GET /api/v1/campaigns/{campaign_id}/intel
 POST /api/v1/campaigns/{campaign_id}/promote
 ```
 
@@ -52,6 +53,10 @@ POST /api/v1/campaigns/{campaign_id}/promote
 时间线接口把 Finding 证据按 `observed_at` 去重排序，返回每条事件的来源、类别、规则、技术、
 战术和关联 Finding，并提供最大阶段间隔。路径接口只允许从 Campaign 实体出发，最大深度 3，
 邻居数和扩展数都有上限。
+
+情报接口返回与 Campaign 实体别名匹配的 IP、域名和 SHA-256 指标，包括严重度、置信度、
+来源、有效期、标签和 `matched_entity_ids`。未配置情报库时返回真实空结果和
+`intel_available=false`，不得伪造命中。
 
 转案响应：
 
@@ -108,6 +113,7 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 - 共享实体 Campaign 列表；点击只能导航到已有 Campaign，不自动合并。
 - 时间线按事件时间展示，不放大的重复 Finding 证据；同一 Evidence 只显示一次。
 - `Find graph path` 允许选择 Campaign 实体作为源、任意同租户实体作为目标；默认深度 3。
+- `Threat intel` 区域展示命中指标、来源、置信度、严重度、有效期和命中实体。
 - 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动批准案件。
 
 详情中可以提供 `Promote to case`，但只对 analyst 及以上角色可见，并且必须在二次确认中
@@ -152,6 +158,8 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 15. 非 open Campaign 的转案请求显示可操作错误，不进入 loading 死循环。
 16. 相同 Evidence 在时间线中只出现一次并列出全部关联 Finding。
 17. 路径超过深度、邻居或扩展预算时显示“未找到/已截断”，不得无限加载。
+18. 情报库未配置时显示“未配置”，不显示空命中或绿色健康结论。
+19. 过期指标不得显示；相同指标在多个实体命中时展示全部实体。
 
 ## 8. 非目标
 

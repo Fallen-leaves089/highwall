@@ -25,6 +25,7 @@
 - M3.3 campaign promotion：分析师将 open Campaign 幂等转为正式 Workbench 案件并写入审计。
 - M3.4 campaign timeline：去重证据事件、阶段间隔和规则/技术序列。
 - M3.5 bounded graph path：从 Campaign 实体出发的租户隔离、深度≤3最短路径。
+- M3.6 threat intelligence：租户隔离 IOC 导入、过期过滤和 Campaign 实体别名命中。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
 当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，
@@ -282,6 +283,7 @@ Console API 提供租户隔离的只读接口：
 - `GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25`
 - `GET /api/v1/campaigns/{campaign_id}/timeline`
 - `GET /api/v1/campaigns/{campaign_id}/graph/paths?source_entity_id=...&target_entity_id=...`
+- `GET /api/v1/campaigns/{campaign_id}/intel`
 - `POST /api/v1/campaigns/{campaign_id}/promote`
 
 调查接口返回 Campaign、按时间排序的 Finding、实体快照、最多 201 个图节点、去重关系和共享
@@ -289,6 +291,19 @@ Console API 提供租户隔离的只读接口：
 
 Campaign 转案只允许 analyst 及以上角色，只接受 `open` 状态。Case ID 由 Campaign ID
 确定性生成，重试返回同一案件且不会重复写 `case.created` 审计。
+
+威胁情报指标通过严格 JSONL 导入：
+
+```powershell
+python -m highwall_platform intel-import `
+  --database .runtime-platform/intel.sqlite3 `
+  --tenant-id tenant_demo `
+  --input intel.jsonl `
+  --json
+```
+
+支持 `ip|domain|sha256`，按租户、类型、规范值和过期时间匹配。Console API 使用
+`WORKBENCH_INTEL_DATABASE` 只读挂载；情报命中只作为调查上下文，不单独触发响应。
 
 前端实施要求见
 [`../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)。

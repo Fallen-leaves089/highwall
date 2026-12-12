@@ -13,10 +13,19 @@ from ..campaign_investigation import (
     build_campaign_timeline,
     find_entity_path,
 )
-from ..deps import get_audit, get_detection_repository, get_principal, get_repository, get_request_id
+from ..campaign_intel import build_campaign_intel_context
+from ..deps import (
+    get_audit,
+    get_detection_repository,
+    get_intel_repository,
+    get_principal,
+    get_repository,
+    get_request_id,
+)
 from ..detection_repository import DetectionRepository
 from ..errors import NotFound, ValidationFailed
 from ..models import Severity
+from ..intel_repository import IntelRepository
 from ..repositories.base import WorkbenchRepository
 from ..responses import envelope, list_envelope
 
@@ -129,6 +138,29 @@ def get_campaign_timeline(
     data = build_campaign_timeline(
         campaign_id,
         detection=detection,
+        tenant_ids=principal.tenants,
+    )
+    if data is None:
+        raise NotFound("The requested campaign does not exist.")
+    return envelope(data, request_id)
+
+
+@router.get("/campaigns/{campaign_id}/intel")
+def get_campaign_intel(
+    campaign_id: str,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    intel: IntelRepository = Depends(get_intel_repository),
+    repository: WorkbenchRepository = Depends(get_repository),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, object]:
+    """Return tenant-scoped threat intelligence matches for a campaign."""
+
+    data = build_campaign_intel_context(
+        campaign_id,
+        detection=detection,
+        intel=intel,
+        repository=repository,
         tenant_ids=principal.tenants,
     )
     if data is None:

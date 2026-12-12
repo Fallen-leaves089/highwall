@@ -149,6 +149,11 @@ class SettingsTests(unittest.TestCase):
         self.assertIsNotNone(settings.detection_database)
         self.assertEqual(settings.detection_database.name, "detections.sqlite3")
 
+    def test_intel_database_can_be_configured(self) -> None:
+        settings = Settings.from_env({"WORKBENCH_INTEL_DATABASE": "runtime/intel.sqlite3"})
+        self.assertIsNotNone(settings.intel_database)
+        self.assertEqual(settings.intel_database.name, "intel.sqlite3")
+
 
 if __name__ == "__main__":
     unittest.main()

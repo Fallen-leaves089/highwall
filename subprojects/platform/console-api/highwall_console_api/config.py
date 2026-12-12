@@ -68,6 +68,7 @@ class Settings:
     postgres_statement_timeout_ms: int = 10_000
     response_executor: str = RESPONSE_EXECUTOR_DISABLED
     detection_database: Path | None = None
+    intel_database: Path | None = None
     limits: Limits = field(default_factory=Limits)
 
     @property
@@ -143,6 +144,8 @@ class Settings:
         detection_database = (
             Path(detection_database_raw).expanduser().resolve() if detection_database_raw else None
         )
+        intel_database_raw = (env.get("WORKBENCH_INTEL_DATABASE") or "").strip()
+        intel_database = Path(intel_database_raw).expanduser().resolve() if intel_database_raw else None
 
         if mode == MODE_LIVE:
             if not trusted_identity_header:
@@ -188,6 +191,7 @@ class Settings:
             postgres_statement_timeout_ms=postgres_statement_timeout_ms,
             response_executor=response_executor,
             detection_database=detection_database,
+            intel_database=intel_database,
         )
 
 

@@ -8,6 +8,7 @@ from .audit import AuditLog
 from .auth import Principal, resolve_principal
 from .config import Settings
 from .detection_repository import DetectionRepository
+from .intel_repository import IntelRepository
 from .repositories.base import WorkbenchRepository
 from .services import ReplayService, ResponseExecutor
 
@@ -29,6 +30,11 @@ def get_audit(request: Request) -> AuditLog:
 
 def get_detection_repository(request: Request) -> DetectionRepository:
     repository: DetectionRepository = request.app.state.detection_repository
+    return repository
+
+
+def get_intel_repository(request: Request) -> IntelRepository:
+    repository: IntelRepository = request.app.state.intel_repository
     return repository
 
 

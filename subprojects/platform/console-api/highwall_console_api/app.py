@@ -24,6 +24,7 @@ from .deps import get_request_id
 from .detection_repository import DetectionRepository, NullDetectionRepository, SQLiteDetectionRepository
 from .errors import ApiError
 from .fixtures import load_bundle
+from .intel_repository import IntelRepository, NullIntelRepository, SQLiteIntelRepository
 from .redaction import redact_text
 from .repositories.fixture import FixtureWorkbenchRepository
 from .repositories.live import LiveWorkbenchRepository
@@ -251,6 +252,7 @@ def create_app(settings: Settings | None = None, repository: object | None = Non
     store = repository if repository is not None else _build_repository(resolved)
     audit = _build_audit(resolved)
     detection_repository = _build_detection_repository(resolved)
+    intel_repository = _build_intel_repository(resolved)
     install_redaction_filter()
 
     app = FastAPI(
@@ -265,12 +267,16 @@ def create_app(settings: Settings | None = None, repository: object | None = Non
     app.state.repository = store
     app.state.audit = audit
     app.state.detection_repository = detection_repository
+    app.state.intel_repository = intel_repository
     close_audit = getattr(audit, "close", None)
     if callable(close_audit):
         app.add_event_handler("shutdown", close_audit)
     close_detection = getattr(detection_repository, "close", None)
     if callable(close_detection):
         app.add_event_handler("shutdown", close_detection)
+    close_intel = getattr(intel_repository, "close", None)
+    if callable(close_intel):
+        app.add_event_handler("shutdown", close_intel)
     # A replay executor is wired in by a deployment that can actually replay
     # events. v0.1 has none, so every real replay is refused.
     app.state.replay_executor = None
@@ -360,6 +366,14 @@ def _build_detection_repository(settings: Settings) -> DetectionRepository:
     if settings.detection_database is not None:
         return SQLiteDetectionRepository(settings.detection_database)
     return NullDetectionRepository()
+
+
+def _build_intel_repository(settings: Settings) -> IntelRepository:
+    """Use an empty intelligence surface unless a platform DB is configured."""
+
+    if settings.intel_database is not None:
+        return SQLiteIntelRepository(settings.intel_database)
+    return NullIntelRepository()
 
 
 def _register_exception_handlers(app: FastAPI) -> None:

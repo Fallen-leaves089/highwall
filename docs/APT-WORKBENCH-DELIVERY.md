@@ -149,6 +149,7 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 41 | Campaign 无法进入正式案件治理流程 | 新增 `/api/v1/campaigns/{id}/promote`：仅 analyst 及以上、仅 open 状态；确定性 Case ID、幂等创建、Finding 证据数、实体范围和 ATT&CK 摘要进入案件；首次创建写 `case.created` 审计；新增 3 条权限/幂等/状态用例 |
 | 42 | Campaign 证据无法按统一事件时间线回看 | 新增 `/campaigns/{id}/timeline`：Finding Evidence 去重排序，关联规则、技术、战术、来源和最大阶段间隔；新增 1 条 Console API 用例 |
 | 43 | 调查图只能看一跳，无法回答“两个实体如何连接” | 新增 `/campaigns/{id}/graph/paths`：源实体必须属于 Campaign，最大深度 3、邻居≤50、扩展≤200；返回节点、边、长度和截断状态；新增 1 条路径用例 |
+| 44 | Campaign 调查没有威胁情报上下文 | 新增平台 `IntelStore` 和 `intel-import`：支持 IP/domain/SHA-256、租户隔离、规范化、过期过滤和幂等 upsert；新增 `/campaigns/{id}/intel` 把指标映射回实体别名；新增 3 条平台情报用例、1 条 Console API 命中用例和配置用例 |
 
 ## 3. 已知限制
 
@@ -187,6 +188,8 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
   响应动作。Campaign 与 Case 的双向状态同步和人工合并仍是后续阶段。
 - M3.4/3.5 时间线与路径是只读快照，不包含跨存储事务、多路径排序、图算法服务或
   时间切片；路径预算耗尽时只返回稳定截断结果。
+- M3.6 只支持本地 IP、域名和 SHA-256 指标，不包含 STIX/TAXII、MISP、情报生命周期审批、
+  自动归因或单独触发响应；情报过期依赖查询时过滤，尚无后台清理任务。
 - 演示模式单租户；多租户范围校验已实现，但只有 live 模式才有多租户身份来源。
 
 ## 4. 验证命令与结果
@@ -194,10 +197,10 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 ```powershell
 # 后端
 cd subprojects/platform/console-api
-python -m unittest discover -s tests -v      # 216 passed, 6 skipped
+python -m unittest discover -s tests -v      # 218 passed, 6 skipped
 $env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
 python -m unittest tests.test_atomic_audit_postgres -v  # 6 passed against PostgreSQL
-# Full suite with that DSN and the console bundle built: 222 tests run
+# Full suite with that DSN and the console bundle built: 224 tests run
 python -m ruff check highwall_console_api tests   # All checks passed
 python -m mypy highwall_console_api                 # Success: 32 source files
 
@@ -207,9 +210,9 @@ python scripts/build_workbench_fixtures.py --check  # fixtures are up to date
 
 # 平台原有实现未受影响
 cd subprojects/platform
-python -m unittest discover -s tests -v      # 153 passed
+python -m unittest discover -s tests -v      # 156 passed
 python -m ruff check highwall_platform tests # All checks passed
-python -m mypy                               # Success: 27 source files
+python -m mypy                               # Success: 28 source files
 
 # 前端
 cd subprojects/platform/console
