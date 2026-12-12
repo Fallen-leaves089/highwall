@@ -143,6 +143,7 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 | `GET` | `/api/v1/campaigns/{campaign_id}/graph/paths` | bounded tenant-scoped entity path |
 | `GET` | `/api/v1/campaigns/{campaign_id}/intel` | campaign entity alias threat-intel matches |
 | `GET` | `/api/v1/campaigns/{campaign_id}/vulnerabilities` | vulnerability context for campaign assets |
+| `GET` | `/api/v1/campaigns/{campaign_id}/compare/{other_campaign_id}` | read-only campaign similarity comparison |
 | `POST` | `/api/v1/campaigns/{campaign_id}/promote` | idempotently promote an open campaign into a triage case |
 | `POST` | `/api/v1/case-drafts/{draft_id}/promote` | idempotently promote a draft into a triage case |
 | `GET` | `/api/v1/audit` | redacted audit trail (admin only) |

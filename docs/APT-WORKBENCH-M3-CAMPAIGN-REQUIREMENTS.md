@@ -14,6 +14,7 @@ GET /api/v1/campaigns/{campaign_id}/timeline
 GET /api/v1/campaigns/{campaign_id}/graph/paths?source_entity_id=...&target_entity_id=...
 GET /api/v1/campaigns/{campaign_id}/intel
 GET /api/v1/campaigns/{campaign_id}/vulnerabilities
+GET /api/v1/campaigns/{campaign_id}/compare/{other_campaign_id}
 POST /api/v1/campaigns/{campaign_id}/promote
 ```
 
@@ -62,6 +63,9 @@ POST /api/v1/campaigns/{campaign_id}/promote
 漏洞接口只查询 Campaign 中 `asset` 或 `device` 类型实体，返回漏洞、CVSS、状态、
 exploit/patch 可用性和按资产分组结果。未配置漏洞库时返回
 `vulnerability_available=false`。
+
+比较接口返回共享/独有实体、共享技术、共享 Finding、时间重叠或间隔、实体/技术/时间
+相似度以及 `likely_merge|related|unrelated` 建议。建议不代表自动合并。
 
 转案响应：
 
@@ -120,6 +124,7 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 - `Find graph path` 允许选择 Campaign 实体作为源、任意同租户实体作为目标；默认深度 3。
 - `Threat intel` 区域展示命中指标、来源、置信度、严重度、有效期和命中实体。
 - `Asset vulnerabilities` 区域按资产展示开放漏洞、CVSS、利用可用性和补丁状态。
+- `Compare campaign` 以并排只读摘要展示共享实体、技术、时间关系和合并建议。
 - 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动批准案件。
 
 详情中可以提供 `Promote to case`，但只对 analyst 及以上角色可见，并且必须在二次确认中
@@ -168,6 +173,8 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 19. 过期指标不得显示；相同指标在多个实体命中时展示全部实体。
 20. 漏洞库未配置时显示“未配置”，不得伪装为零漏洞。
 21. 可利用漏洞和不带补丁的漏洞必须使用文本 + 图标提示。
+22. Compare 不建议相同 Campaign 比较；同 ID 显示校验错误。
+23. 合并建议必须显示“只读建议”，不得在客户端直接合并。
 
 ## 8. 非目标
 

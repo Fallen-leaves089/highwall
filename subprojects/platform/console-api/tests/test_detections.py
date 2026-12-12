@@ -272,6 +272,24 @@ class DetectionApiTests(unittest.TestCase):
         self.assertEqual(data["summary"]["exploitable_count"], 1)
         self.assertEqual(data["by_asset"][0]["asset_id"], "asset-web-public")
 
+    def test_campaign_comparison_reports_shared_context(self) -> None:
+        response = self.client.get(
+            "/api/v1/campaigns/campaign_test/compare/campaign_related",
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()["data"]
+        self.assertEqual(data["shared_entity_ids"], ["asset-web-public"])
+        self.assertEqual(data["shared_techniques"], ["T1071.001"])
+        self.assertEqual(data["recommendation"], "related")
+        self.assertGreater(data["scores"]["merge_score"], 0)
+
+        same = self.client.get(
+            "/api/v1/campaigns/campaign_test/compare/campaign_test",
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(same.status_code, 422)
+
     def test_analyst_promotes_campaign_idempotently(self) -> None:
         first = self.client.post(
             "/api/v1/campaigns/campaign_test/promote",

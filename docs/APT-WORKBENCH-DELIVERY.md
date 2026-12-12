@@ -151,6 +151,7 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 43 | 调查图只能看一跳，无法回答“两个实体如何连接” | 新增 `/campaigns/{id}/graph/paths`：源实体必须属于 Campaign，最大深度 3、邻居≤50、扩展≤200；返回节点、边、长度和截断状态；新增 1 条路径用例 |
 | 44 | Campaign 调查没有威胁情报上下文 | 新增平台 `IntelStore` 和 `intel-import`：支持 IP/domain/SHA-256、租户隔离、规范化、过期过滤和幂等 upsert；新增 `/campaigns/{id}/intel` 把指标映射回实体别名；新增 3 条平台情报用例、1 条 Console API 命中用例和配置用例 |
 | 45 | Campaign 调查没有资产漏洞上下文 | 新增 `VulnerabilityStore` 和 `vulnerability-import`：按租户/资产保存 CVE、CVSS、状态、exploit/patch 标记；新增 `/campaigns/{id}/vulnerabilities`，只匹配 Campaign 的 asset/device 实体并按资产分组；新增 3 条平台漏洞用例、1 条 API 用例和配置用例 |
+| 46 | 分析师无法判断两个 Campaign 是否应合并 | 新增 `/campaigns/{id}/compare/{other}`：计算实体/技术 Jaccard、时间相似度与稳定合并分，返回共享/独有上下文和 `likely_merge|related|unrelated` 只读建议；新增 1 条比较用例 |
 
 ## 3. 已知限制
 
@@ -193,6 +194,8 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
   自动归因或单独触发响应；情报过期依赖查询时过滤，尚无后台清理任务。
 - M3.7 只提供漏洞快照上下文，不计算业务暴露分、不自动创建响应计划，也不代替漏洞管理
   系统的生命周期；漏洞数据需要外部扫描器或 CMDB 定期导入。
+- M3.8 合并建议是确定性相似度，不包含人工确认、反事实分析或跨租户比较；API 不提供
+  Campaign 合并写操作。
 - 演示模式单租户；多租户范围校验已实现，但只有 live 模式才有多租户身份来源。
 
 ## 4. 验证命令与结果
@@ -200,10 +203,10 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 ```powershell
 # 后端
 cd subprojects/platform/console-api
-python -m unittest discover -s tests -v      # 220 passed, 6 skipped
+python -m unittest discover -s tests -v      # 221 passed, 6 skipped
 $env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
 python -m unittest tests.test_atomic_audit_postgres -v  # 6 passed against PostgreSQL
-# Full suite with that DSN and the console bundle built: 226 tests run
+# Full suite with that DSN and the console bundle built: 227 tests run
 python -m ruff check highwall_console_api tests   # All checks passed
 python -m mypy highwall_console_api                 # Success: 32 source files
 

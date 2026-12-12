@@ -283,6 +283,108 @@ def find_entity_path(
     }
 
 
+def compare_campaigns(
+    left_campaign_id: str,
+    right_campaign_id: str,
+    *,
+    detection: DetectionRepository,
+    tenant_ids: tuple[str, ...],
+) -> dict[str, Any] | None:
+    if left_campaign_id == right_campaign_id:
+        raise ValueError("campaign IDs must differ")
+    left = detection.get_campaign(left_campaign_id, tenant_ids=tenant_ids)
+    right = detection.get_campaign(right_campaign_id, tenant_ids=tenant_ids)
+    if left is None or right is None:
+        return None
+    if left.get("tenant_id") != right.get("tenant_id"):
+        return None
+    left_entities = {str(item) for item in left.get("entity_ids", [])}
+    right_entities = {str(item) for item in right.get("entity_ids", [])}
+    left_techniques = {str(item) for item in left.get("techniques", [])}
+    right_techniques = {str(item) for item in right.get("techniques", [])}
+    left_findings = {str(item) for item in left.get("finding_ids", [])}
+    right_findings = {str(item) for item in right.get("finding_ids", [])}
+    shared_entities = sorted(left_entities & right_entities)
+    shared_techniques = sorted(left_techniques & right_techniques)
+    entity_union = left_entities | right_entities
+    technique_union = left_techniques | right_techniques
+    entity_similarity = len(shared_entities) / len(entity_union) if entity_union else 0.0
+    technique_similarity = (
+        len(shared_techniques) / len(technique_union) if technique_union else 0.0
+    )
+    left_start = _timestamp_seconds(str(left.get("first_seen", "")))
+    left_end = _timestamp_seconds(str(left.get("last_seen", "")))
+    right_start = _timestamp_seconds(str(right.get("first_seen", "")))
+    right_end = _timestamp_seconds(str(right.get("last_seen", "")))
+    overlap_seconds = max(0, min(left_end, right_end) - max(left_start, right_start))
+    if overlap_seconds > 0:
+        temporal_similarity = 1.0
+        gap_seconds = 0
+    else:
+        gap_seconds = max(0, max(left_start, right_start) - min(left_end, right_end))
+        temporal_similarity = 1 / (1 + gap_seconds / (7 * 86400))
+    score = round(
+        entity_similarity * 0.45
+        + technique_similarity * 0.35
+        + temporal_similarity * 0.20,
+        4,
+    )
+    shared_findings = sorted(left_findings & right_findings)
+    reasons = []
+    if shared_entities:
+        reasons.append("shared_entities")
+    if shared_techniques:
+        reasons.append("shared_techniques")
+    if overlap_seconds > 0:
+        reasons.append("overlapping_window")
+    if shared_findings:
+        reasons.append("shared_findings")
+    if not reasons:
+        reasons.append("no_shared_context")
+    recommendation = (
+        "likely_merge"
+        if score >= 0.75 and (shared_entities or shared_findings)
+        else "related"
+        if score >= 0.35 and reasons != ["no_shared_context"]
+        else "unrelated"
+    )
+    return {
+        "left": _campaign_summary(left),
+        "right": _campaign_summary(right),
+        "shared_entity_ids": shared_entities,
+        "left_only_entity_ids": sorted(left_entities - right_entities),
+        "right_only_entity_ids": sorted(right_entities - left_entities),
+        "shared_techniques": shared_techniques,
+        "shared_finding_ids": shared_findings,
+        "temporal": {
+            "overlap_seconds": overlap_seconds,
+            "gap_seconds": gap_seconds,
+            "similarity": round(temporal_similarity, 4),
+        },
+        "scores": {
+            "entity_similarity": round(entity_similarity, 4),
+            "technique_similarity": round(technique_similarity, 4),
+            "merge_score": score,
+        },
+        "recommendation": recommendation,
+        "reasons": reasons,
+    }
+
+
+def _campaign_summary(campaign: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "campaign_id": campaign.get("campaign_id", ""),
+        "name": campaign.get("name", ""),
+        "severity": campaign.get("severity", ""),
+        "status": campaign.get("status", ""),
+        "first_seen": campaign.get("first_seen", ""),
+        "last_seen": campaign.get("last_seen", ""),
+        "finding_count": len(campaign.get("finding_ids", [])),
+        "entity_count": len(campaign.get("entity_ids", [])),
+        "technique_count": len(campaign.get("techniques", [])),
+    }
+
+
 def _campaign_and_findings(
     campaign_id: str,
     *,
@@ -306,4 +408,9 @@ def _timestamp_seconds(value: str) -> int:
     return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
 
 
-__all__ = ["build_campaign_investigation", "build_campaign_timeline", "find_entity_path"]
+__all__ = [
+    "build_campaign_investigation",
+    "build_campaign_timeline",
+    "compare_campaigns",
+    "find_entity_path",
+]
