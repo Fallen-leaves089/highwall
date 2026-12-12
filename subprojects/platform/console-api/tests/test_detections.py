@@ -141,6 +141,48 @@ class DetectionApiTests(unittest.TestCase):
             [node["entity_id"] for node in data["graph"]["nodes"]],
         )
 
+    def test_analyst_promotes_campaign_idempotently(self) -> None:
+        first = self.client.post(
+            "/api/v1/campaigns/campaign_test/promote",
+            headers=role_headers("analyst"),
+        )
+        self.assertEqual(first.status_code, 200, first.text)
+        payload = first.json()["data"]
+        self.assertTrue(payload["created"])
+        self.assertEqual(payload["campaign_id"], "campaign_test")
+        self.assertEqual(payload["case"]["severity"], "critical")
+        self.assertEqual(payload["case"]["affected_entity_ids"], ["asset-web-public"])
+
+        second = self.client.post(
+            "/api/v1/campaigns/campaign_test/promote",
+            headers=role_headers("analyst"),
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertFalse(second.json()["data"]["created"])
+        self.assertEqual(second.json()["data"]["case"]["case_id"], payload["case"]["case_id"])
+
+        audit = self.client.get(
+            "/api/v1/audit",
+            params={"scope": "case", "object_id": payload["case"]["case_id"]},
+            headers=role_headers("admin"),
+        ).json()["data"]
+        self.assertEqual([item["action"] for item in audit], ["case.created"])
+
+    def test_viewer_cannot_promote_campaign(self) -> None:
+        response = self.client.post(
+            "/api/v1/campaigns/campaign_test/promote",
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_non_open_campaign_cannot_be_promoted(self) -> None:
+        self.detection.campaigns[0]["status"] = "closed"
+        response = self.client.post(
+            "/api/v1/campaigns/campaign_test/promote",
+            headers=role_headers("analyst"),
+        )
+        self.assertEqual(response.status_code, 422)
+
     def test_analyst_promotes_a_draft_idempotently(self) -> None:
         first = self.client.post(
             "/api/v1/case-drafts/case_draft_test/promote",

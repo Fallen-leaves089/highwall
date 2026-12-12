@@ -113,6 +113,95 @@ def get_campaign_investigation(
     return envelope(data, request_id)
 
 
+@router.post("/campaigns/{campaign_id}/promote")
+def promote_campaign(
+    campaign_id: str,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    repository: WorkbenchRepository = Depends(get_repository),
+    audit: AuditLog = Depends(get_audit),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, object]:
+    """Promote one open campaign into an idempotent Workbench case."""
+
+    require_role(principal, ROLE_ANALYST)
+    campaign = detection.get_campaign(campaign_id, tenant_ids=principal.tenants)
+    if campaign is None:
+        raise NotFound("The requested campaign does not exist.")
+    if str(campaign.get("status", "")) != "open":
+        raise ValidationFailed("Only open campaigns can be promoted.")
+    tenant_id = str(campaign.get("tenant_id", ""))
+    if tenant_id not in principal.tenants:
+        raise NotFound("The requested campaign does not exist.")
+    try:
+        severity = Severity(str(campaign.get("severity", "")))
+    except ValueError as exc:
+        raise ValidationFailed("The campaign has an invalid severity.") from exc
+    finding_ids = [str(item) for item in campaign.get("finding_ids", [])]
+    entity_ids = [str(item) for item in campaign.get("entity_ids", [])]
+    techniques = [str(item) for item in campaign.get("techniques", [])]
+    title = str(campaign.get("name", "APT campaign"))[:200]
+    summary_text = str(campaign.get("summary", ""))[:3500]
+    summary = (
+        summary_text
+        + "\nTechniques: "
+        + ", ".join(techniques[:32])
+    )[:4000]
+    case_id = "case-campaign-" + hashlib.sha256(campaign_id.encode("utf-8")).hexdigest()[:24]
+
+    def audit_intent(case: object) -> AuditIntent:
+        return AuditIntent(
+            request_id=request_id,
+            actor=principal.subject,
+            role=principal.role,
+            action="case.created",
+            scope="case",
+            object_id=str(getattr(case, "case_id", case_id)),
+            old_summary=f"campaign={campaign_id}",
+            new_summary=(
+                f"findings={len(finding_ids)} entities={len(entity_ids)} "
+                f"techniques={len(techniques)}"
+            ),
+        )
+
+    if bool(getattr(repository, "supports_atomic_audit", False)):
+        case, created = repository.create_case(
+            case_id=case_id,
+            tenant_id=tenant_id,
+            title=title,
+            summary=summary,
+            severity=severity,
+            owner=principal.subject,
+            affected_entity_ids=entity_ids,
+            evidence_count=len(finding_ids),
+            tenant_ids=principal.tenants,
+            audit_factory=audit_intent,
+        )
+    else:
+        audit.ensure_available()
+        case, created = repository.create_case(
+            case_id=case_id,
+            tenant_id=tenant_id,
+            title=title,
+            summary=summary,
+            severity=severity,
+            owner=principal.subject,
+            affected_entity_ids=entity_ids,
+            evidence_count=len(finding_ids),
+            tenant_ids=principal.tenants,
+        )
+        if created:
+            audit.record_intent(audit_intent(case))
+    return envelope(
+        {
+            "case": case.model_dump(mode="json"),
+            "campaign_id": campaign_id,
+            "created": created,
+        },
+        request_id,
+    )
+
+
 @router.post("/case-drafts/{draft_id}/promote")
 def promote_case_draft(
     draft_id: str,

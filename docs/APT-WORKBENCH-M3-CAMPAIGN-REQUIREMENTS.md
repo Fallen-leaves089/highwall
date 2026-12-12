@@ -10,6 +10,7 @@
 GET /api/v1/campaigns?status=open&limit=100
 GET /api/v1/campaigns/{campaign_id}
 GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25
+POST /api/v1/campaigns/{campaign_id}/promote
 ```
 
 列表响应中的 campaign 字段：
@@ -45,6 +46,19 @@ GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25
 - `graph.nodes` 和 `graph.edges`：最多 201 个节点的一跳关系图。
 - `related_campaigns`：与当前 Campaign 共享实体的其他 Campaign。
 - `evidence_event_ids` 与 `summary`：证据事件计数和调查上下文统计。
+
+转案响应：
+
+```json
+{
+  "case": {},
+  "campaign_id": "campaign_...",
+  "created": true
+}
+```
+
+`created=false` 表示案件已存在，前端应导航到同一案件而不是提示失败。只有 `open`
+Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 
 ## 2. Detections 页面结构
 
@@ -86,9 +100,11 @@ GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25
 - 关联 Finding 列表，可以从 Finding 打开已有详情。
 - 一跳关系图：节点按实体类型区分，边显示 relation、direction、confidence 和 last_seen。
 - 共享实体 Campaign 列表；点击只能导航到已有 Campaign，不自动合并。
-- 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动创建或批准案件。
+- 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动批准案件。
 
-详情中不得提供“合并战役”“修改严重度”“关闭”或“自动响应”按钮。这些动作需要独立治理与审计。
+详情中可以提供 `Promote to case`，但只对 analyst 及以上角色可见，并且必须在二次确认中
+显示 Finding 数、实体数和 ATT&CK 技术数。详情中不得提供“合并战役”“修改严重度”、
+“关闭”或“自动响应”按钮；这些动作需要独立治理与审计。
 
 ## 5. 状态与交互
 
@@ -123,11 +139,14 @@ GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25
 10. API 返回未知 technique/tactic 时保留原始 ID，不静默丢弃。
 11. `missing_entity_ids` 非空时显示上下文缺口，不能静默隐藏。
 12. 关系图达到节点/邻居上限时显示明确的“结果已截断”提示。
+13. analyst 转案成功后进入生成的 triage 案件；重复点击不会创建第二个案件。
+14. viewer 看不到转案按钮；直接调用 API 返回 403。
+15. 非 open Campaign 的转案请求显示可操作错误，不进入 loading 死循环。
 
 ## 8. 非目标
 
 - 不新增一级导航或营销式仪表盘。
 - 不在浏览器重算 campaign 关联关系。
-- 不提供 campaign 合并、拆分、关闭和响应动作。
+- 不提供 campaign 合并、拆分、关闭和响应动作；只提供受审计的幂等转案。
 - 不从 fixture 伪造 campaign；没有真实数据时显示真实空状态。
 - 不把高置信度解释为已确认 APT 归因。
