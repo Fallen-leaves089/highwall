@@ -15,6 +15,8 @@ GET /api/v1/campaigns/{campaign_id}/graph/paths?source_entity_id=...&target_enti
 GET /api/v1/campaigns/{campaign_id}/intel
 GET /api/v1/campaigns/{campaign_id}/vulnerabilities
 GET /api/v1/campaigns/{campaign_id}/compare/{other_campaign_id}
+PATCH /api/v1/campaigns/{campaign_id}/status
+GET /api/v1/campaigns/{campaign_id}/transitions
 POST /api/v1/campaigns/{campaign_id}/promote
 ```
 
@@ -66,6 +68,27 @@ exploit/patch 可用性和按资产分组结果。未配置漏洞库时返回
 
 比较接口返回共享/独有实体、共享技术、共享 Finding、时间重叠或间隔、实体/技术/时间
 相似度以及 `likely_merge|related|unrelated` 建议。建议不代表自动合并。
+
+状态更新请求：
+
+```json
+{
+  "status": "investigating",
+  "expected_version": 1,
+  "reason": "Start investigation"
+}
+```
+
+状态机：
+
+```text
+open -> investigating | closed | false_positive
+investigating -> open | contained | closed | false_positive
+contained -> investigating | closed
+closed | false_positive | suppressed -> open
+```
+
+版本冲突返回 409；非法状态转换返回 422。每次成功更新产生不可变 transition ledger 条目。
 
 转案响应：
 
@@ -125,6 +148,7 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 - `Threat intel` 区域展示命中指标、来源、置信度、严重度、有效期和命中实体。
 - `Asset vulnerabilities` 区域按资产展示开放漏洞、CVSS、利用可用性和补丁状态。
 - `Compare campaign` 以并排只读摘要展示共享实体、技术、时间关系和合并建议。
+- analyst 可执行状态转换，但必须填写原因；成功后刷新版本和 transition ledger。
 - 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动批准案件。
 
 详情中可以提供 `Promote to case`，但只对 analyst 及以上角色可见，并且必须在二次确认中
@@ -175,6 +199,9 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 21. 可利用漏洞和不带补丁的漏洞必须使用文本 + 图标提示。
 22. Compare 不建议相同 Campaign 比较；同 ID 显示校验错误。
 23. 合并建议必须显示“只读建议”，不得在客户端直接合并。
+24. 状态按钮只展示当前状态允许的目标；不允许客户端自行跳转。
+25. 版本冲突后刷新 Campaign 并要求操作员基于新版本重新确认。
+26. 状态原因必填，ledger 显示操作者、角色、前后状态和时间。
 
 ## 8. 非目标
 

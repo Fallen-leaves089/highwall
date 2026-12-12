@@ -9,7 +9,7 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-from highwall_platform.campaign import CampaignCorrelator
+from highwall_platform.campaign import CampaignCorrelator, CampaignTransitionError
 from highwall_platform.cli import main
 from highwall_platform.detection import DetectionFinding, FindingEvidence
 from highwall_platform.detection_store import DetectionStore
@@ -252,6 +252,88 @@ class CampaignStoreTests(unittest.TestCase):
         self.assertEqual(len(json.loads(stdout.getvalue())["campaigns"]), 1)
         with DetectionStore(self.database) as store:
             self.assertEqual(len(store.list_campaigns(tenant_id="tenant-demo")), 1)
+
+    def test_campaign_lifecycle_transition_is_audited_and_versioned(self) -> None:
+        with DetectionStore(self.database) as store:
+            store.put_many(self.findings)
+            campaign = CampaignCorrelator().correlate(
+                store.list_findings(tenant_id="tenant-demo")
+            )[0]
+            store.put_campaigns([campaign])
+            updated, transition = store.transition_campaign(
+                campaign.campaign_id,
+                tenant_id="tenant-demo",
+                to_status="investigating",
+                expected_version=1,
+                actor="analyst",
+                role="analyst",
+                reason="Start investigation",
+                updated_at="2026-12-12T10:00:00.000Z",
+            )
+            transitions = store.list_campaign_transitions(
+                tenant_id="tenant-demo",
+                campaign_id=campaign.campaign_id,
+            )
+            store.put_campaigns([campaign])
+            reloaded = store.get_campaign(campaign.campaign_id, tenant_id="tenant-demo")
+        self.assertEqual(updated.status, "investigating")
+        self.assertEqual(updated.version, 2)
+        self.assertEqual(transition.from_status, "open")
+        self.assertEqual(transitions, [transition])
+        self.assertEqual(reloaded.status, "investigating")
+        self.assertEqual(reloaded.version, 2)
+
+    def test_campaign_transition_version_conflict_and_invalid_state_are_rejected(self) -> None:
+        with DetectionStore(self.database) as store:
+            store.put_many(self.findings)
+            campaign = CampaignCorrelator().correlate(
+                store.list_findings(tenant_id="tenant-demo")
+            )[0]
+            store.put_campaigns([campaign])
+            with self.assertRaises(CampaignTransitionError) as conflict:
+                store.transition_campaign(
+                    campaign.campaign_id,
+                    tenant_id="tenant-demo",
+                    to_status="investigating",
+                    expected_version=99,
+                    actor="analyst",
+                    role="analyst",
+                    reason="Stale client",
+                    updated_at="2026-12-12T10:00:00.000Z",
+                )
+            investigating, _ = store.transition_campaign(
+                campaign.campaign_id,
+                tenant_id="tenant-demo",
+                to_status="investigating",
+                expected_version=1,
+                actor="responder",
+                role="responder",
+                reason="Investigate host",
+                updated_at="2026-12-12T10:01:00.000Z",
+            )
+            updated, _ = store.transition_campaign(
+                investigating.campaign_id,
+                tenant_id="tenant-demo",
+                to_status="contained",
+                expected_version=2,
+                actor="responder",
+                role="responder",
+                reason="Contain host",
+                updated_at="2026-12-12T10:02:00.000Z",
+            )
+            with self.assertRaises(CampaignTransitionError) as invalid:
+                store.transition_campaign(
+                    updated.campaign_id,
+                    tenant_id="tenant-demo",
+                    to_status="false_positive",
+                    expected_version=3,
+                    actor="analyst",
+                    role="analyst",
+                    reason="Invalid shortcut",
+                    updated_at="2026-12-12T10:03:00.000Z",
+                )
+        self.assertEqual(conflict.exception.code, "campaign_version_conflict")
+        self.assertEqual(invalid.exception.code, "transition_invalid")
 
 
 if __name__ == "__main__":

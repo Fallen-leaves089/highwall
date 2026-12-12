@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 import stat
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterable
 
-from .campaign import Campaign
+from .campaign import (
+    Campaign,
+    CampaignTransition,
+    CampaignTransitionError,
+    validate_campaign_transition,
+)
 from .detection import CaseDraft, DetectionFinding, DetectionRun
 from .jsonutil import JsonValidationError, loads_strict
 
@@ -103,6 +111,26 @@ class DetectionStore:
             self._connection.execute(
                 "CREATE INDEX IF NOT EXISTS campaigns_tenant_idx "
                 "ON campaigns(tenant_id, status, first_seen, campaign_id)"
+            )
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS campaign_transitions (
+                    transition_id TEXT PRIMARY KEY,
+                    campaign_id TEXT NOT NULL,
+                    tenant_id TEXT NOT NULL,
+                    from_status TEXT NOT NULL,
+                    to_status TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    version INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS campaign_transition_idx "
+                "ON campaign_transitions(tenant_id, campaign_id, version)"
             )
         except sqlite3.Error as exc:
             raise DetectionStoreError("cannot initialize detection store") from exc
@@ -215,6 +243,21 @@ class DetectionStore:
                 self._connection.execute("BEGIN IMMEDIATE")
                 try:
                     for campaign in materialized:
+                        existing_row = self._connection.execute(
+                            "SELECT payload FROM campaigns WHERE campaign_id = ?",
+                            (campaign.campaign_id,),
+                        ).fetchone()
+                        effective = campaign
+                        if existing_row is not None:
+                            existing = _campaign_from_payload(str(existing_row["payload"]))
+                            effective = replace(
+                                campaign,
+                                status=existing.status,
+                                owner=existing.owner,
+                                version=existing.version,
+                                created_at=existing.created_at,
+                                updated_at=existing.updated_at,
+                            )
                         self._connection.execute(
                             """
                             INSERT INTO campaigns(
@@ -231,14 +274,14 @@ class DetectionStore:
                                 updated_at = excluded.updated_at
                             """,
                             (
-                                campaign.campaign_id,
-                                campaign.tenant_id,
-                                campaign.severity,
-                                campaign.status,
-                                campaign.first_seen,
-                                campaign.last_seen,
-                                _json_string(campaign.to_mapping()),
-                                campaign.created_at,
+                                effective.campaign_id,
+                                effective.tenant_id,
+                                effective.severity,
+                                effective.status,
+                                effective.first_seen,
+                                effective.last_seen,
+                                _json_string(effective.to_mapping()),
+                                effective.updated_at,
                             ),
                         )
                     self._connection.execute("COMMIT")
@@ -422,6 +465,156 @@ class DetectionStore:
         except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
             raise DetectionStoreError("campaign read failed") from exc
 
+    def transition_campaign(
+        self,
+        campaign_id: str,
+        *,
+        tenant_id: str,
+        to_status: str,
+        expected_version: int,
+        actor: str,
+        role: str,
+        reason: str,
+        updated_at: str,
+    ) -> tuple[Campaign, CampaignTransition]:
+        _validate_tenant(tenant_id)
+        if isinstance(expected_version, bool) or expected_version < 1:
+            raise CampaignTransitionError("expected version is invalid", code="transition_invalid")
+        try:
+            with self._lock:
+                self._connection.execute("BEGIN IMMEDIATE")
+                try:
+                    row = self._connection.execute(
+                        "SELECT payload FROM campaigns WHERE tenant_id = ? AND campaign_id = ?",
+                        (tenant_id, campaign_id),
+                    ).fetchone()
+                    if row is None:
+                        raise CampaignTransitionError(
+                            "campaign does not exist",
+                            code="campaign_not_found",
+                        )
+                    campaign = _campaign_from_payload(str(row["payload"]))
+                    if campaign.version != expected_version:
+                        raise CampaignTransitionError(
+                            "campaign version does not match",
+                            code="campaign_version_conflict",
+                        )
+                    validate_campaign_transition(campaign.status, to_status)
+                    transition_id = "campaign_transition_" + hashlib.sha256(
+                        json.dumps(
+                            {
+                                "campaign_id": campaign_id,
+                                "tenant_id": tenant_id,
+                                "version": campaign.version + 1,
+                                "to_status": to_status,
+                                "actor": actor,
+                                "reason": reason,
+                            },
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode("utf-8")
+                    ).hexdigest()[:32]
+                    transition = CampaignTransition(
+                        transition_id=transition_id,
+                        campaign_id=campaign_id,
+                        tenant_id=tenant_id,
+                        from_status=campaign.status,
+                        to_status=to_status,
+                        actor=actor,
+                        role=role,
+                        reason=reason,
+                        version=campaign.version + 1,
+                        created_at=updated_at,
+                    )
+                    updated = replace(
+                        campaign,
+                        status=to_status,
+                        owner=actor,
+                        version=campaign.version + 1,
+                        updated_at=updated_at,
+                    )
+                    self._connection.execute(
+                        """
+                        UPDATE campaigns
+                        SET status = ?, payload = ?, updated_at = ?
+                        WHERE tenant_id = ? AND campaign_id = ?
+                        """,
+                        (
+                            updated.status,
+                            _json_string(updated.to_mapping()),
+                            updated.updated_at,
+                            tenant_id,
+                            campaign_id,
+                        ),
+                    )
+                    self._connection.execute(
+                        """
+                        INSERT INTO campaign_transitions(
+                            transition_id, campaign_id, tenant_id, from_status,
+                            to_status, actor, role, reason, version, created_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            transition.transition_id,
+                            transition.campaign_id,
+                            transition.tenant_id,
+                            transition.from_status,
+                            transition.to_status,
+                            transition.actor,
+                            transition.role,
+                            transition.reason,
+                            transition.version,
+                            transition.created_at,
+                        ),
+                    )
+                    self._connection.execute("COMMIT")
+                    return updated, transition
+                except Exception:
+                    self._connection.execute("ROLLBACK")
+                    raise
+        except CampaignTransitionError:
+            raise
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("campaign transition failed") from exc
+
+    def list_campaign_transitions(
+        self,
+        *,
+        tenant_id: str,
+        campaign_id: str,
+        limit: int = 100,
+    ) -> list[CampaignTransition]:
+        _validate_tenant(tenant_id)
+        try:
+            with self._lock:
+                rows = self._connection.execute(
+                    """
+                    SELECT transition_id, campaign_id, tenant_id, from_status,
+                           to_status, actor, role, reason, version, created_at
+                    FROM campaign_transitions
+                    WHERE tenant_id = ? AND campaign_id = ?
+                    ORDER BY version DESC LIMIT ?
+                    """,
+                    (tenant_id, campaign_id, max(1, min(limit, 500))),
+                ).fetchall()
+            return [
+                CampaignTransition(
+                    transition_id=str(row["transition_id"]),
+                    campaign_id=str(row["campaign_id"]),
+                    tenant_id=str(row["tenant_id"]),
+                    from_status=str(row["from_status"]),
+                    to_status=str(row["to_status"]),
+                    actor=str(row["actor"]),
+                    role=str(row["role"]),
+                    reason=str(row["reason"]),
+                    version=int(row["version"]),
+                    created_at=str(row["created_at"]),
+                )
+                for row in rows
+            ]
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("campaign transition read failed") from exc
+
     def health(self) -> dict[str, object]:
         try:
             with self._lock:
@@ -545,7 +738,10 @@ def _campaign_from_payload(payload: str) -> Campaign:
         last_seen=str(value["last_seen"]),
         confidence=float(value["confidence"]),
         status=str(value.get("status", "open")),
+        owner=str(value.get("owner", "")),
+        version=int(value.get("version", 1)),
         created_at=str(value["created_at"]),
+        updated_at=str(value.get("updated_at", value["created_at"])),
     )
 
 

@@ -14,6 +14,14 @@ class DetectionRepositoryError(DependencyFailure):
     code = "detection_store_unavailable"
 
 
+class CampaignStateError(ValueError):
+    """Raised when a campaign lifecycle transition is rejected."""
+
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class DetectionRepository(Protocol):
     available: bool
 
@@ -59,6 +67,29 @@ class DetectionRepository(Protocol):
     def get_campaign(self, campaign_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
         ...
 
+    def transition_campaign(
+        self,
+        campaign_id: str,
+        *,
+        tenant_ids: tuple[str, ...],
+        to_status: str,
+        expected_version: int,
+        actor: str,
+        role: str,
+        reason: str,
+        updated_at: str,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        ...
+
+    def list_campaign_transitions(
+        self,
+        campaign_id: str,
+        *,
+        tenant_ids: tuple[str, ...],
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        ...
+
     def close(self) -> None:
         ...
 
@@ -93,6 +124,13 @@ class NullDetectionRepository:
     def get_campaign(self, campaign_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
         del campaign_id, tenant_ids
         return None
+
+    def transition_campaign(self, campaign_id: str, **_: object) -> tuple[dict[str, Any], dict[str, Any]]:
+        raise CampaignStateError("campaign does not exist", code="campaign_not_found")
+
+    def list_campaign_transitions(self, campaign_id: str, **_: object) -> list[dict[str, Any]]:
+        del campaign_id
+        return []
 
     def close(self) -> None:
         return None
@@ -233,6 +271,67 @@ class SQLiteDetectionRepository:
         except Exception as exc:
             raise DetectionRepositoryError("Detection campaign could not be read.") from exc
         return None
+
+    def transition_campaign(
+        self,
+        campaign_id: str,
+        *,
+        tenant_ids: tuple[str, ...],
+        to_status: str,
+        expected_version: int,
+        actor: str,
+        role: str,
+        reason: str,
+        updated_at: str,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        try:
+            from highwall_platform.campaign import CampaignTransitionError  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise DetectionRepositoryError("The platform campaign package is not installed.") from exc
+        for tenant_id in tenant_ids:
+            try:
+                campaign, transition = self._store.transition_campaign(
+                    campaign_id,
+                    tenant_id=tenant_id,
+                    to_status=to_status,
+                    expected_version=expected_version,
+                    actor=actor,
+                    role=role,
+                    reason=reason,
+                    updated_at=updated_at,
+                )
+                return campaign.to_mapping(), transition.to_mapping()
+            except CampaignTransitionError as exc:
+                if exc.code == "campaign_not_found":
+                    continue
+                raise CampaignStateError(str(exc), code=exc.code) from exc
+            except Exception as exc:
+                raise DetectionRepositoryError("Campaign transition failed.") from exc
+        raise CampaignStateError("campaign does not exist", code="campaign_not_found")
+
+    def list_campaign_transitions(
+        self,
+        campaign_id: str,
+        *,
+        tenant_ids: tuple[str, ...],
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        transitions: dict[str, dict[str, Any]] = {}
+        try:
+            for tenant_id in tenant_ids:
+                for transition in self._store.list_campaign_transitions(
+                    tenant_id=tenant_id,
+                    campaign_id=campaign_id,
+                    limit=limit,
+                ):
+                    transitions[transition.transition_id] = transition.to_mapping()
+        except Exception as exc:
+            raise DetectionRepositoryError("Campaign transitions could not be read.") from exc
+        return sorted(
+            transitions.values(),
+            key=lambda item: int(item.get("version", 0)),
+            reverse=True,
+        )[:limit]
 
     def close(self) -> None:
         self._store.close()

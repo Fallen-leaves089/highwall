@@ -28,6 +28,7 @@
 - M3.6 threat intelligence：租户隔离 IOC 导入、过期过滤和 Campaign 实体别名命中。
 - M3.7 vulnerability context：资产漏洞、CVSS、利用和补丁状态接入 Campaign 调查。
 - M3.8 campaign comparison：共享实体/技术/时间相似度与只读合并建议。
+- M3.9 campaign lifecycle：版本化状态机、append-only transition ledger 和人工推进。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
 当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，
@@ -288,6 +289,8 @@ Console API 提供租户隔离的只读接口：
 - `GET /api/v1/campaigns/{campaign_id}/intel`
 - `GET /api/v1/campaigns/{campaign_id}/vulnerabilities`
 - `GET /api/v1/campaigns/{campaign_id}/compare/{other_campaign_id}`
+- `PATCH /api/v1/campaigns/{campaign_id}/status`
+- `GET /api/v1/campaigns/{campaign_id}/transitions`
 - `POST /api/v1/campaigns/{campaign_id}/promote`
 
 调查接口返回 Campaign、按时间排序的 Finding、实体快照、最多 201 个图节点、去重关系和共享
@@ -312,6 +315,18 @@ python -m highwall_platform intel-import `
 资产漏洞快照通过 `vulnerability-import` 导入，Console API 使用
 `WORKBENCH_VULNERABILITY_DATABASE` 挂载。接口只返回 Campaign 资产/设备上的漏洞，
 支持开放/全部状态过滤，并统计可利用、已有补丁和严重度数量。
+
+Campaign 状态机：
+
+```text
+open -> investigating | closed | false_positive
+investigating -> open | contained | closed | false_positive
+contained -> investigating | closed
+closed | false_positive | suppressed -> open
+```
+
+状态更新必须携带 `expected_version` 和原因。业务状态、版本和 transition ledger 在同一
+SQLite 事务中提交；检测器重算不会覆盖人工状态。
 
 前端实施要求见
 [`../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)。

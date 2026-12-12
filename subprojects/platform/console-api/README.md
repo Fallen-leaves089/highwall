@@ -144,6 +144,8 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 | `GET` | `/api/v1/campaigns/{campaign_id}/intel` | campaign entity alias threat-intel matches |
 | `GET` | `/api/v1/campaigns/{campaign_id}/vulnerabilities` | vulnerability context for campaign assets |
 | `GET` | `/api/v1/campaigns/{campaign_id}/compare/{other_campaign_id}` | read-only campaign similarity comparison |
+| `PATCH` | `/api/v1/campaigns/{campaign_id}/status` | versioned campaign lifecycle transition |
+| `GET` | `/api/v1/campaigns/{campaign_id}/transitions` | append-only campaign transition ledger |
 | `POST` | `/api/v1/campaigns/{campaign_id}/promote` | idempotently promote an open campaign into a triage case |
 | `POST` | `/api/v1/case-drafts/{draft_id}/promote` | idempotently promote a draft into a triage case |
 | `GET` | `/api/v1/audit` | redacted audit trail (admin only) |

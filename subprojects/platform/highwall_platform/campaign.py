@@ -14,10 +14,29 @@ from .event import canonical_timestamp, utc_now
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _SEVERITIES = frozenset({"critical", "high", "medium", "low"})
+_STATUSES = frozenset(
+    {"open", "investigating", "contained", "closed", "false_positive", "suppressed"}
+)
+ALLOWED_CAMPAIGN_TRANSITIONS = {
+    "open": frozenset({"investigating", "closed", "false_positive"}),
+    "investigating": frozenset({"open", "contained", "closed", "false_positive"}),
+    "contained": frozenset({"investigating", "closed"}),
+    "closed": frozenset({"open"}),
+    "false_positive": frozenset({"open"}),
+    "suppressed": frozenset({"open"}),
+}
 
 
 class CampaignError(ValueError):
     """Raised when campaign correlation input or output is invalid."""
+
+
+class CampaignTransitionError(CampaignError):
+    """Raised when a campaign lifecycle transition is rejected."""
+
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -37,7 +56,10 @@ class Campaign:
     last_seen: str
     confidence: float
     status: str = "open"
+    owner: str = ""
+    version: int = 1
     created_at: str = field(default_factory=utc_now)
+    updated_at: str = field(default_factory=utc_now)
 
     def __post_init__(self) -> None:
         _safe_id(self.campaign_id, "campaign_id")
@@ -50,11 +72,16 @@ class Campaign:
             raise CampaignError("campaign requires at least two findings")
         if len(set(self.finding_ids)) != len(self.finding_ids):
             raise CampaignError("campaign finding IDs must be unique")
-        if self.status not in {"open", "closed", "suppressed"}:
+        if self.status not in _STATUSES:
             raise CampaignError("campaign status is unsupported")
+        if len(self.owner) > 128 or any(ord(char) < 0x20 for char in self.owner):
+            raise CampaignError("campaign owner is invalid")
+        if isinstance(self.version, bool) or not 1 <= self.version <= 1_000_000:
+            raise CampaignError("campaign version must be positive")
         canonical_timestamp(self.first_seen, "first_seen")
         canonical_timestamp(self.last_seen, "last_seen")
         canonical_timestamp(self.created_at, "created_at")
+        canonical_timestamp(self.updated_at, "updated_at")
         if self.first_seen > self.last_seen:
             raise CampaignError("first_seen must not be after last_seen")
         if isinstance(self.confidence, bool) or not 0 <= self.confidence <= 1:
@@ -77,6 +104,51 @@ class Campaign:
             "last_seen": self.last_seen,
             "confidence": self.confidence,
             "status": self.status,
+            "owner": self.owner,
+            "version": self.version,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+
+@dataclass(frozen=True)
+class CampaignTransition:
+    transition_id: str
+    campaign_id: str
+    tenant_id: str
+    from_status: str
+    to_status: str
+    actor: str
+    role: str
+    reason: str
+    version: int
+    created_at: str
+
+    def __post_init__(self) -> None:
+        _safe_id(self.transition_id, "transition_id")
+        _safe_id(self.campaign_id, "campaign_id")
+        _safe_id(self.tenant_id, "tenant_id")
+        if self.from_status not in _STATUSES or self.to_status not in _STATUSES:
+            raise CampaignError("campaign transition status is invalid")
+        _safe_text(self.actor, "actor", maximum=128)
+        _safe_text(self.role, "role", maximum=64)
+        if len(self.reason) > 1000 or any(ord(char) < 0x20 for char in self.reason):
+            raise CampaignError("campaign transition reason is invalid")
+        if isinstance(self.version, bool) or not 2 <= self.version <= 1_000_001:
+            raise CampaignError("campaign transition version is invalid")
+        canonical_timestamp(self.created_at, "created_at")
+
+    def to_mapping(self) -> dict[str, object]:
+        return {
+            "transition_id": self.transition_id,
+            "campaign_id": self.campaign_id,
+            "tenant_id": self.tenant_id,
+            "from_status": self.from_status,
+            "to_status": self.to_status,
+            "actor": self.actor,
+            "role": self.role,
+            "reason": self.reason,
+            "version": self.version,
             "created_at": self.created_at,
         }
 
@@ -194,6 +266,16 @@ def _severity(findings: Sequence[DetectionFinding]) -> str:
     return "medium"
 
 
+def validate_campaign_transition(from_status: str, to_status: str) -> None:
+    if from_status not in _STATUSES or to_status not in _STATUSES:
+        raise CampaignTransitionError("campaign status is invalid", code="transition_invalid")
+    if to_status not in ALLOWED_CAMPAIGN_TRANSITIONS[from_status]:
+        raise CampaignTransitionError(
+            f"campaign transition {from_status} -> {to_status} is not allowed",
+            code="transition_invalid",
+        )
+
+
 def _timestamp(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
@@ -222,4 +304,12 @@ def _digest(kind: str, value: object) -> str:
     return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-__all__ = ["Campaign", "CampaignCorrelator", "CampaignError"]
+__all__ = [
+    "ALLOWED_CAMPAIGN_TRANSITIONS",
+    "Campaign",
+    "CampaignCorrelator",
+    "CampaignError",
+    "CampaignTransition",
+    "CampaignTransitionError",
+    "validate_campaign_transition",
+]

@@ -6,6 +6,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 
+from highwall_console_api.detection_repository import CampaignStateError
 from tests.helpers import build_client, role_headers
 
 
@@ -61,6 +62,10 @@ class FakeDetectionRepository:
                 "first_seen": "2026-12-01T10:00:00.000Z",
                 "last_seen": "2026-12-10T10:05:00.000Z",
                 "status": "open",
+                "owner": "",
+                "version": 1,
+                "created_at": "2026-12-01T10:00:00.000Z",
+                "updated_at": "2026-12-10T10:05:00.000Z",
             },
             {
                 "campaign_id": "campaign_related",
@@ -74,8 +79,13 @@ class FakeDetectionRepository:
                 "first_seen": "2026-12-05T10:00:00.000Z",
                 "last_seen": "2026-12-11T10:05:00.000Z",
                 "status": "open",
+                "owner": "",
+                "version": 1,
+                "created_at": "2026-12-05T10:00:00.000Z",
+                "updated_at": "2026-12-11T10:05:00.000Z",
             },
         ]
+        self.transitions = []
 
     def list_findings(self, *, tenant_ids, status="", rule_id="", limit=100):
         del status, rule_id, limit
@@ -103,6 +113,56 @@ class FakeDetectionRepository:
         if "tenant-demo" not in tenant_ids:
             return None
         return next((item for item in self.campaigns if item["campaign_id"] == campaign_id), None)
+
+    def transition_campaign(
+        self,
+        campaign_id,
+        *,
+        tenant_ids,
+        to_status,
+        expected_version,
+        actor,
+        role,
+        reason,
+        updated_at,
+    ):
+        campaign = self.get_campaign(campaign_id, tenant_ids=tenant_ids)
+        if campaign is None:
+            raise CampaignStateError("campaign does not exist", code="campaign_not_found")
+        if campaign["version"] != expected_version:
+            raise CampaignStateError("version conflict", code="campaign_version_conflict")
+        allowed = {
+            "open": {"investigating", "closed", "false_positive"},
+            "investigating": {"open", "contained", "closed", "false_positive"},
+            "contained": {"investigating", "closed"},
+            "closed": {"open"},
+            "false_positive": {"open"},
+        }
+        if to_status not in allowed.get(campaign["status"], set()):
+            raise CampaignStateError("transition invalid", code="transition_invalid")
+        transition = {
+            "transition_id": f"transition_{campaign['version'] + 1}",
+            "campaign_id": campaign_id,
+            "tenant_id": "tenant-demo",
+            "from_status": campaign["status"],
+            "to_status": to_status,
+            "actor": actor,
+            "role": role,
+            "reason": reason,
+            "version": campaign["version"] + 1,
+            "created_at": updated_at,
+        }
+        campaign["status"] = to_status
+        campaign["owner"] = actor
+        campaign["version"] += 1
+        campaign["updated_at"] = updated_at
+        self.transitions.append(transition)
+        return dict(campaign), transition
+
+    def list_campaign_transitions(self, campaign_id, *, tenant_ids, limit=100):
+        if "tenant-demo" not in tenant_ids:
+            return []
+        return [item for item in reversed(self.transitions) if item["campaign_id"] == campaign_id][:limit]
 
     def close(self):
         return None
@@ -289,6 +349,63 @@ class DetectionApiTests(unittest.TestCase):
             headers=role_headers("viewer"),
         )
         self.assertEqual(same.status_code, 422)
+
+    def test_analyst_updates_campaign_status_with_version(self) -> None:
+        response = self.client.patch(
+            "/api/v1/campaigns/campaign_test/status",
+            json={
+                "status": "investigating",
+                "expected_version": 1,
+                "reason": "Start investigation",
+            },
+            headers=role_headers("analyst"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()["data"]
+        self.assertEqual(data["campaign"]["status"], "investigating")
+        self.assertEqual(data["campaign"]["version"], 2)
+        self.assertEqual(data["audit_backend"], "campaign_ledger")
+
+        ledger = self.client.get(
+            "/api/v1/campaigns/campaign_test/transitions",
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(ledger.status_code, 200)
+        self.assertEqual(ledger.json()["data"][0]["from_status"], "open")
+        self.assertEqual(ledger.json()["data"][0]["to_status"], "investigating")
+
+        stale = self.client.patch(
+            "/api/v1/campaigns/campaign_test/status",
+            json={
+                "status": "closed",
+                "expected_version": 1,
+                "reason": "Stale client",
+            },
+            headers=role_headers("analyst"),
+        )
+        self.assertEqual(stale.status_code, 409)
+
+    def test_viewer_and_invalid_transition_cannot_change_campaign(self) -> None:
+        viewer = self.client.patch(
+            "/api/v1/campaigns/campaign_test/status",
+            json={
+                "status": "investigating",
+                "expected_version": 1,
+                "reason": "Not authorized",
+            },
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(viewer.status_code, 403)
+        invalid = self.client.patch(
+            "/api/v1/campaigns/campaign_test/status",
+            json={
+                "status": "contained",
+                "expected_version": 1,
+                "reason": "Invalid shortcut",
+            },
+            headers=role_headers("analyst"),
+        )
+        self.assertEqual(invalid.status_code, 422)
 
     def test_analyst_promotes_campaign_idempotently(self) -> None:
         first = self.client.post(

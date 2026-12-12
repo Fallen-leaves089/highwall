@@ -25,10 +25,10 @@ from ..deps import (
     get_request_id,
     get_vulnerability_repository,
 )
-from ..detection_repository import DetectionRepository
-from ..errors import NotFound, ValidationFailed
+from ..detection_repository import CampaignStateError, DetectionRepository
+from ..errors import Conflict, NotFound, ValidationFailed
 from ..intel_repository import IntelRepository
-from ..models import Severity
+from ..models import CampaignStatusUpdateRequest, Severity, utc_now
 from ..repositories.base import WorkbenchRepository
 from ..responses import envelope, list_envelope
 from ..vulnerability_repository import VulnerabilityRepository
@@ -218,6 +218,71 @@ def compare_campaign_context(
     if data is None:
         raise NotFound("One or both campaigns do not exist.")
     return envelope(data, request_id)
+
+
+@router.patch("/campaigns/{campaign_id}/status")
+def update_campaign_status(
+    campaign_id: str,
+    payload: CampaignStatusUpdateRequest,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, object]:
+    """Apply one versioned campaign lifecycle transition."""
+
+    require_role(principal, ROLE_ANALYST)
+    try:
+        campaign, transition = detection.transition_campaign(
+            campaign_id,
+            tenant_ids=principal.tenants,
+            to_status=payload.status.value,
+            expected_version=payload.expected_version,
+            actor=principal.subject,
+            role=principal.role,
+            reason=payload.reason,
+            updated_at=utc_now(),
+        )
+    except CampaignStateError as exc:
+        if exc.code == "campaign_not_found":
+            raise NotFound("The requested campaign does not exist.") from exc
+        if exc.code == "campaign_version_conflict":
+            raise Conflict("The campaign version does not match.") from exc
+        raise ValidationFailed(str(exc)) from exc
+    return envelope(
+        {
+            "campaign": campaign,
+            "transition": transition,
+            "audit_backend": "campaign_ledger",
+        },
+        request_id,
+    )
+
+
+@router.get("/campaigns/{campaign_id}/transitions")
+def list_campaign_transitions(
+    campaign_id: str,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    principal: Principal = Depends(get_principal),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, object]:
+    """Return the campaign's append-only transition ledger."""
+
+    campaign = detection.get_campaign(campaign_id, tenant_ids=principal.tenants)
+    if campaign is None:
+        raise NotFound("The requested campaign does not exist.")
+    transitions = detection.list_campaign_transitions(
+        campaign_id,
+        tenant_ids=principal.tenants,
+        limit=limit,
+    )
+    return list_envelope(
+        transitions,
+        request_id,
+        page=1,
+        page_size=len(transitions),
+        total=len(transitions),
+    )
 
 
 @router.get("/campaigns/{campaign_id}/graph/paths")

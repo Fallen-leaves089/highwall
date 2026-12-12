@@ -57,6 +57,15 @@ class CaseStatus(str, Enum):
     false_positive = "false_positive"
 
 
+class CampaignStatus(str, Enum):
+    open = "open"
+    investigating = "investigating"
+    contained = "contained"
+    closed = "closed"
+    false_positive = "false_positive"
+    suppressed = "suppressed"
+
+
 class TimelineEventType(str, Enum):
     detection = "detection"
     identity = "identity"
@@ -365,6 +374,16 @@ class ResponseExecutionRequest(BaseModel):
     plan_sha256: str = Field(min_length=1, max_length=128)
     confirmation: str = Field(min_length=1, max_length=256)
     acknowledge_irreversible: bool = False
+
+
+class CampaignStatusUpdateRequest(BaseModel):
+    """Optimistic campaign lifecycle transition."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: CampaignStatus
+    expected_version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=1000)
 
 
 class SavedQueryRequest(BaseModel):
