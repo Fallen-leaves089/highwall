@@ -26,6 +26,7 @@
 - M3.4 campaign timeline：去重证据事件、阶段间隔和规则/技术序列。
 - M3.5 bounded graph path：从 Campaign 实体出发的租户隔离、深度≤3最短路径。
 - M3.6 threat intelligence：租户隔离 IOC 导入、过期过滤和 Campaign 实体别名命中。
+- M3.7 vulnerability context：资产漏洞、CVSS、利用和补丁状态接入 Campaign 调查。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
 当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，
@@ -284,6 +285,7 @@ Console API 提供租户隔离的只读接口：
 - `GET /api/v1/campaigns/{campaign_id}/timeline`
 - `GET /api/v1/campaigns/{campaign_id}/graph/paths?source_entity_id=...&target_entity_id=...`
 - `GET /api/v1/campaigns/{campaign_id}/intel`
+- `GET /api/v1/campaigns/{campaign_id}/vulnerabilities`
 - `POST /api/v1/campaigns/{campaign_id}/promote`
 
 调查接口返回 Campaign、按时间排序的 Finding、实体快照、最多 201 个图节点、去重关系和共享
@@ -304,6 +306,10 @@ python -m highwall_platform intel-import `
 
 支持 `ip|domain|sha256`，按租户、类型、规范值和过期时间匹配。Console API 使用
 `WORKBENCH_INTEL_DATABASE` 只读挂载；情报命中只作为调查上下文，不单独触发响应。
+
+资产漏洞快照通过 `vulnerability-import` 导入，Console API 使用
+`WORKBENCH_VULNERABILITY_DATABASE` 挂载。接口只返回 Campaign 资产/设备上的漏洞，
+支持开放/全部状态过滤，并统计可利用、已有补丁和严重度数量。
 
 前端实施要求见
 [`../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)。

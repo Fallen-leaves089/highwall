@@ -54,6 +54,7 @@ homepage. A request for a missing static file still returns 404.
 | `WORKBENCH_RESPONSE_EXECUTOR` | `disabled` or side-effect-free `simulated` | `disabled`; real adapters are injected by the deployment |
 | `WORKBENCH_DETECTION_DATABASE` | optional detection SQLite path | optional platform detection SQLite path |
 | `WORKBENCH_INTEL_DATABASE` | optional intel SQLite path | optional threat-intel SQLite path |
+| `WORKBENCH_VULNERABILITY_DATABASE` | optional vulnerability SQLite path | optional asset-vulnerability SQLite path |
 | `WORKBENCH_CONSOLE_DIST` | optional static console directory | optional |
 
 Live mode fails fast when authentication or either storage configuration is incomplete and
@@ -141,6 +142,7 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 | `GET` | `/api/v1/campaigns/{campaign_id}/timeline` | de-duplicated campaign evidence timeline |
 | `GET` | `/api/v1/campaigns/{campaign_id}/graph/paths` | bounded tenant-scoped entity path |
 | `GET` | `/api/v1/campaigns/{campaign_id}/intel` | campaign entity alias threat-intel matches |
+| `GET` | `/api/v1/campaigns/{campaign_id}/vulnerabilities` | vulnerability context for campaign assets |
 | `POST` | `/api/v1/campaigns/{campaign_id}/promote` | idempotently promote an open campaign into a triage case |
 | `POST` | `/api/v1/case-drafts/{draft_id}/promote` | idempotently promote a draft into a triage case |
 | `GET` | `/api/v1/audit` | redacted audit trail (admin only) |

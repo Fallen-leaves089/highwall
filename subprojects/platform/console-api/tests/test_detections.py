@@ -135,12 +135,43 @@ class FakeIntelRepository:
         return None
 
 
+class FakeVulnerabilityRepository:
+    available = True
+
+    def list_for_assets(self, *, tenant_ids, asset_ids, include_closed=False, limit=500):
+        del include_closed, limit
+        if "tenant-demo" not in tenant_ids or "asset-web-public" not in asset_ids:
+            return []
+        return [
+            {
+                "record_id": "vuln_test",
+                "tenant_id": "tenant-demo",
+                "asset_id": "asset-web-public",
+                "vulnerability_id": "CVE-2026-30001",
+                "title": "Synthetic critical vulnerability",
+                "severity": "critical",
+                "cvss_score": 9.8,
+                "status": "open",
+                "source": "test-feed",
+                "first_seen": "2026-12-01T00:00:00.000Z",
+                "last_seen": "2026-12-12T00:00:00.000Z",
+                "description": "Synthetic vulnerability",
+                "exploit_available": True,
+                "patch_available": False,
+            }
+        ]
+
+    def close(self):
+        return None
+
+
 class DetectionApiTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client: TestClient = build_client()
         self.detection = FakeDetectionRepository()
         self.client.app.state.detection_repository = self.detection
         self.client.app.state.intel_repository = FakeIntelRepository()
+        self.client.app.state.vulnerability_repository = FakeVulnerabilityRepository()
 
     def test_findings_are_tenant_scoped(self) -> None:
         response = self.client.get("/api/v1/findings", headers=role_headers("viewer"))
@@ -228,6 +259,18 @@ class DetectionApiTests(unittest.TestCase):
         self.assertEqual(data["summary"]["indicator_count"], 1)
         self.assertEqual(data["matches"][0]["severity"], "critical")
         self.assertEqual(data["matches"][0]["matched_entity_ids"], ["ip-203.0.113.10"])
+
+    def test_campaign_vulnerability_context_maps_assets(self) -> None:
+        response = self.client.get(
+            "/api/v1/campaigns/campaign_test/vulnerabilities",
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()["data"]
+        self.assertTrue(data["vulnerability_available"])
+        self.assertEqual(data["summary"]["vulnerability_count"], 1)
+        self.assertEqual(data["summary"]["exploitable_count"], 1)
+        self.assertEqual(data["by_asset"][0]["asset_id"], "asset-web-public")
 
     def test_analyst_promotes_campaign_idempotently(self) -> None:
         first = self.client.post(

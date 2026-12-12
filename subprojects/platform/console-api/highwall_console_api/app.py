@@ -38,6 +38,11 @@ from .routers import health as health_router
 from .routers import hunt as hunt_router
 from .routers import session as session_router
 from .services import SimulatedResponseExecutor
+from .vulnerability_repository import (
+    NullVulnerabilityRepository,
+    SQLiteVulnerabilityRepository,
+    VulnerabilityRepository,
+)
 
 LOGGER = logging.getLogger("highwall_console_api")
 
@@ -253,6 +258,7 @@ def create_app(settings: Settings | None = None, repository: object | None = Non
     audit = _build_audit(resolved)
     detection_repository = _build_detection_repository(resolved)
     intel_repository = _build_intel_repository(resolved)
+    vulnerability_repository = _build_vulnerability_repository(resolved)
     install_redaction_filter()
 
     app = FastAPI(
@@ -268,6 +274,7 @@ def create_app(settings: Settings | None = None, repository: object | None = Non
     app.state.audit = audit
     app.state.detection_repository = detection_repository
     app.state.intel_repository = intel_repository
+    app.state.vulnerability_repository = vulnerability_repository
     close_audit = getattr(audit, "close", None)
     if callable(close_audit):
         app.add_event_handler("shutdown", close_audit)
@@ -277,6 +284,9 @@ def create_app(settings: Settings | None = None, repository: object | None = Non
     close_intel = getattr(intel_repository, "close", None)
     if callable(close_intel):
         app.add_event_handler("shutdown", close_intel)
+    close_vulnerability = getattr(vulnerability_repository, "close", None)
+    if callable(close_vulnerability):
+        app.add_event_handler("shutdown", close_vulnerability)
     # A replay executor is wired in by a deployment that can actually replay
     # events. v0.1 has none, so every real replay is refused.
     app.state.replay_executor = None
@@ -374,6 +384,14 @@ def _build_intel_repository(settings: Settings) -> IntelRepository:
     if settings.intel_database is not None:
         return SQLiteIntelRepository(settings.intel_database)
     return NullIntelRepository()
+
+
+def _build_vulnerability_repository(settings: Settings) -> VulnerabilityRepository:
+    """Use an empty vulnerability surface unless a platform DB is configured."""
+
+    if settings.vulnerability_database is not None:
+        return SQLiteVulnerabilityRepository(settings.vulnerability_database)
+    return NullVulnerabilityRepository()
 
 
 def _register_exception_handlers(app: FastAPI) -> None:

@@ -61,6 +61,7 @@ from .source_adapters import (
 from .state import SQLiteStateStore, StateStoreError
 from .storage import EventSink, StorageError
 from .store import EventStore
+from .vulnerability_store import VulnerabilityRecord, VulnerabilityStore, VulnerabilityStoreError
 
 _LOG = logging.getLogger(__name__)
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
@@ -102,6 +103,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _pull_http(args)
         if args.command == "intel-import":
             return _intel_import(args)
+        if args.command == "vulnerability-import":
+            return _vulnerability_import(args)
     except (
         CollectorConfigError,
         ClickHouseStoreError,
@@ -118,6 +121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         CampaignError,
         HttpPullError,
         IntelStoreError,
+        VulnerabilityStoreError,
         EventValidationError,
         JsonValidationError,
         QueryError,
@@ -320,6 +324,15 @@ def _build_parser() -> argparse.ArgumentParser:
     intel_import.add_argument("--tenant-id", required=True)
     intel_import.add_argument("--input", required=True)
     intel_import.add_argument("--json", action="store_true")
+
+    vulnerability_import = subparsers.add_parser(
+        "vulnerability-import",
+        help="import tenant-scoped asset vulnerability snapshots",
+    )
+    vulnerability_import.add_argument("--database", required=True)
+    vulnerability_import.add_argument("--tenant-id", required=True)
+    vulnerability_import.add_argument("--input", required=True)
+    vulnerability_import.add_argument("--json", action="store_true")
     return parser
 
 
@@ -1081,6 +1094,47 @@ def _intel_import(args: argparse.Namespace) -> int:
         print(json.dumps(payload, sort_keys=True, separators=(",", ":")))
     else:
         print(f"imported={inserted} indicators={health['indicators']}")
+    return 0
+
+
+def _vulnerability_import(args: argparse.Namespace) -> int:
+    path = Path(args.input)
+    records: list[VulnerabilityRecord] = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                value = loads_strict(line)
+                if not isinstance(value, dict):
+                    raise VulnerabilityStoreError("vulnerability record must be an object")
+                records.append(
+                    VulnerabilityRecord(
+                        tenant_id=args.tenant_id,
+                        asset_id=str(value.get("asset_id", "")),
+                        vulnerability_id=str(value.get("vulnerability_id", "")),
+                        title=str(value.get("title", "")),
+                        severity=str(value.get("severity", "")),
+                        cvss_score=float(value.get("cvss_score", 0.0)),
+                        status=str(value.get("status", "open")),
+                        source=str(value.get("source", "")),
+                        first_seen=str(value.get("first_seen", "")),
+                        last_seen=str(value.get("last_seen", "")),
+                        description=str(value.get("description", "")),
+                        exploit_available=bool(value.get("exploit_available", False)),
+                        patch_available=bool(value.get("patch_available", False)),
+                    )
+                )
+            except (JsonValidationError, VulnerabilityStoreError, TypeError, ValueError) as exc:
+                raise ValueError(f"{path}:{line_number}: {exc}") from exc
+    with VulnerabilityStore(args.database) as store:
+        inserted = store.put_many(records)
+        health = store.health()
+    payload = {"imported": inserted, "store": health}
+    if args.json:
+        print(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+    else:
+        print(f"imported={inserted} vulnerabilities={health['vulnerabilities']}")
     return 0
 
 

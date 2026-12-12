@@ -11,6 +11,7 @@ from .detection_repository import DetectionRepository
 from .intel_repository import IntelRepository
 from .repositories.base import WorkbenchRepository
 from .services import ReplayService, ResponseExecutor
+from .vulnerability_repository import VulnerabilityRepository
 
 
 def get_settings(request: Request) -> Settings:
@@ -35,6 +36,11 @@ def get_detection_repository(request: Request) -> DetectionRepository:
 
 def get_intel_repository(request: Request) -> IntelRepository:
     repository: IntelRepository = request.app.state.intel_repository
+    return repository
+
+
+def get_vulnerability_repository(request: Request) -> VulnerabilityRepository:
+    repository: VulnerabilityRepository = request.app.state.vulnerability_repository
     return repository
 
 

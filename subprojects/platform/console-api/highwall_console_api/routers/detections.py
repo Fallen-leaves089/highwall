@@ -14,6 +14,7 @@ from ..campaign_investigation import (
     find_entity_path,
 )
 from ..campaign_intel import build_campaign_intel_context
+from ..campaign_vulnerabilities import build_campaign_vulnerability_context
 from ..deps import (
     get_audit,
     get_detection_repository,
@@ -21,11 +22,13 @@ from ..deps import (
     get_principal,
     get_repository,
     get_request_id,
+    get_vulnerability_repository,
 )
 from ..detection_repository import DetectionRepository
 from ..errors import NotFound, ValidationFailed
 from ..models import Severity
 from ..intel_repository import IntelRepository
+from ..vulnerability_repository import VulnerabilityRepository
 from ..repositories.base import WorkbenchRepository
 from ..responses import envelope, list_envelope
 
@@ -162,6 +165,31 @@ def get_campaign_intel(
         intel=intel,
         repository=repository,
         tenant_ids=principal.tenants,
+    )
+    if data is None:
+        raise NotFound("The requested campaign does not exist.")
+    return envelope(data, request_id)
+
+
+@router.get("/campaigns/{campaign_id}/vulnerabilities")
+def get_campaign_vulnerabilities(
+    campaign_id: str,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    vulnerabilities: VulnerabilityRepository = Depends(get_vulnerability_repository),
+    repository: WorkbenchRepository = Depends(get_repository),
+    principal: Principal = Depends(get_principal),
+    include_closed: bool = Query(default=False),
+) -> dict[str, object]:
+    """Return tenant-scoped vulnerability context for campaign assets."""
+
+    data = build_campaign_vulnerability_context(
+        campaign_id,
+        detection=detection,
+        vulnerabilities=vulnerabilities,
+        repository=repository,
+        tenant_ids=principal.tenants,
+        include_closed=include_closed,
     )
     if data is None:
         raise NotFound("The requested campaign does not exist.")

@@ -154,6 +154,13 @@ class SettingsTests(unittest.TestCase):
         self.assertIsNotNone(settings.intel_database)
         self.assertEqual(settings.intel_database.name, "intel.sqlite3")
 
+    def test_vulnerability_database_can_be_configured(self) -> None:
+        settings = Settings.from_env(
+            {"WORKBENCH_VULNERABILITY_DATABASE": "runtime/vulnerabilities.sqlite3"}
+        )
+        self.assertIsNotNone(settings.vulnerability_database)
+        self.assertEqual(settings.vulnerability_database.name, "vulnerabilities.sqlite3")
+
 
 if __name__ == "__main__":
     unittest.main()
