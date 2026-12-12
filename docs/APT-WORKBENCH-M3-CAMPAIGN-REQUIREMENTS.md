@@ -10,6 +10,8 @@
 GET /api/v1/campaigns?status=open&limit=100
 GET /api/v1/campaigns/{campaign_id}
 GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25
+GET /api/v1/campaigns/{campaign_id}/timeline
+GET /api/v1/campaigns/{campaign_id}/graph/paths?source_entity_id=...&target_entity_id=...
 POST /api/v1/campaigns/{campaign_id}/promote
 ```
 
@@ -46,6 +48,10 @@ POST /api/v1/campaigns/{campaign_id}/promote
 - `graph.nodes` 和 `graph.edges`：最多 201 个节点的一跳关系图。
 - `related_campaigns`：与当前 Campaign 共享实体的其他 Campaign。
 - `evidence_event_ids` 与 `summary`：证据事件计数和调查上下文统计。
+
+时间线接口把 Finding 证据按 `observed_at` 去重排序，返回每条事件的来源、类别、规则、技术、
+战术和关联 Finding，并提供最大阶段间隔。路径接口只允许从 Campaign 实体出发，最大深度 3，
+邻居数和扩展数都有上限。
 
 转案响应：
 
@@ -100,6 +106,8 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 - 关联 Finding 列表，可以从 Finding 打开已有详情。
 - 一跳关系图：节点按实体类型区分，边显示 relation、direction、confidence 和 last_seen。
 - 共享实体 Campaign 列表；点击只能导航到已有 Campaign，不自动合并。
+- 时间线按事件时间展示，不放大的重复 Finding 证据；同一 Evidence 只显示一次。
+- `Find graph path` 允许选择 Campaign 实体作为源、任意同租户实体作为目标；默认深度 3。
 - 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动批准案件。
 
 详情中可以提供 `Promote to case`，但只对 analyst 及以上角色可见，并且必须在二次确认中
@@ -142,6 +150,8 @@ Campaign 可以转案；API 使用确定性 Case ID 保证重试幂等。
 13. analyst 转案成功后进入生成的 triage 案件；重复点击不会创建第二个案件。
 14. viewer 看不到转案按钮；直接调用 API 返回 403。
 15. 非 open Campaign 的转案请求显示可操作错误，不进入 loading 死循环。
+16. 相同 Evidence 在时间线中只出现一次并列出全部关联 Finding。
+17. 路径超过深度、邻居或扩展预算时显示“未找到/已截断”，不得无限加载。
 
 ## 8. 非目标
 

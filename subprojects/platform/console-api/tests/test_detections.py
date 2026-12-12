@@ -21,6 +21,16 @@ class FakeDetectionRepository:
                 "priority": "P0",
                 "window_start": "2026-12-10T10:00:00.000Z",
                 "event_ids": ["event_test"],
+                "evidence": [
+                    {
+                        "event_id": "event_test",
+                        "observed_at": "2026-12-10T10:00:00.000Z",
+                        "source_id": "edr-main",
+                        "event_class": "process_activity",
+                    }
+                ],
+                "techniques": ["T1595"],
+                "tactics": ["reconnaissance"],
             }
         ]
         self.drafts = [
@@ -140,6 +150,44 @@ class DetectionApiTests(unittest.TestCase):
             "asset-web-public",
             [node["entity_id"] for node in data["graph"]["nodes"]],
         )
+
+    def test_campaign_timeline_deduplicates_evidence(self) -> None:
+        response = self.client.get(
+            "/api/v1/campaigns/campaign_test/timeline",
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()["data"]
+        self.assertEqual(data["summary"]["finding_count"], 1)
+        self.assertEqual(data["summary"]["event_count"], 1)
+        self.assertEqual(data["timeline"][0]["event_id"], "event_test")
+        self.assertEqual(data["timeline"][0]["techniques"], ["T1595"])
+
+    def test_campaign_entity_path_is_bounded_and_tenant_scoped(self) -> None:
+        response = self.client.get(
+            "/api/v1/campaigns/campaign_test/graph/paths",
+            params={
+                "source_entity_id": "asset-web-public",
+                "target_entity_id": "device-web-01",
+                "max_depth": 2,
+            },
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        path = response.json()["data"]["path"]
+        self.assertEqual(path["length"], 1)
+        self.assertEqual(path["nodes"][0]["entity_id"], "asset-web-public")
+        self.assertEqual(path["nodes"][-1]["entity_id"], "device-web-01")
+
+        invalid = self.client.get(
+            "/api/v1/campaigns/campaign_test/graph/paths",
+            params={
+                "source_entity_id": "device-lt-4412",
+                "target_entity_id": "asset-web-public",
+            },
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(invalid.status_code, 422)
 
     def test_analyst_promotes_campaign_idempotently(self) -> None:
         first = self.client.post(

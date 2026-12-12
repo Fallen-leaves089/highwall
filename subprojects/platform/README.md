@@ -23,6 +23,8 @@
 - M3.1 campaign correlation：跨天实体关联、ATT&CK 技术聚合、稳定 Campaign 与只读 API。
 - M3.2 campaign investigation：Finding、实体属性、一跳关系图、共享实体战役和证据摘要。
 - M3.3 campaign promotion：分析师将 open Campaign 幂等转为正式 Workbench 案件并写入审计。
+- M3.4 campaign timeline：去重证据事件、阶段间隔和规则/技术序列。
+- M3.5 bounded graph path：从 Campaign 实体出发的租户隔离、深度≤3最短路径。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
 当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，
@@ -278,6 +280,8 @@ Console API 提供租户隔离的只读接口：
 - `GET /api/v1/campaigns`
 - `GET /api/v1/campaigns/{campaign_id}`
 - `GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25`
+- `GET /api/v1/campaigns/{campaign_id}/timeline`
+- `GET /api/v1/campaigns/{campaign_id}/graph/paths?source_entity_id=...&target_entity_id=...`
 - `POST /api/v1/campaigns/{campaign_id}/promote`
 
 调查接口返回 Campaign、按时间排序的 Finding、实体快照、最多 201 个图节点、去重关系和共享

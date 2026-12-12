@@ -137,6 +137,8 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 | `GET` | `/api/v1/campaigns` | tenant-scoped long-running campaigns |
 | `GET` | `/api/v1/campaigns/{campaign_id}` | one tenant-scoped campaign |
 | `GET` | `/api/v1/campaigns/{campaign_id}/investigation` | campaign findings, entities and bounded one-hop graph |
+| `GET` | `/api/v1/campaigns/{campaign_id}/timeline` | de-duplicated campaign evidence timeline |
+| `GET` | `/api/v1/campaigns/{campaign_id}/graph/paths` | bounded tenant-scoped entity path |
 | `POST` | `/api/v1/campaigns/{campaign_id}/promote` | idempotently promote an open campaign into a triage case |
 | `POST` | `/api/v1/case-drafts/{draft_id}/promote` | idempotently promote a draft into a triage case |
 | `GET` | `/api/v1/audit` | redacted audit trail (admin only) |

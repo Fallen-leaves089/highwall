@@ -8,7 +8,11 @@ from fastapi import APIRouter, Depends, Query
 
 from ..audit import AuditIntent, AuditLog
 from ..auth import ROLE_ANALYST, Principal, require_role
-from ..campaign_investigation import build_campaign_investigation
+from ..campaign_investigation import (
+    build_campaign_investigation,
+    build_campaign_timeline,
+    find_entity_path,
+)
 from ..deps import get_audit, get_detection_repository, get_principal, get_repository, get_request_id
 from ..detection_repository import DetectionRepository
 from ..errors import NotFound, ValidationFailed
@@ -111,6 +115,60 @@ def get_campaign_investigation(
     if data is None:
         raise NotFound("The requested campaign does not exist.")
     return envelope(data, request_id)
+
+
+@router.get("/campaigns/{campaign_id}/timeline")
+def get_campaign_timeline(
+    campaign_id: str,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, object]:
+    """Return the de-duplicated evidence timeline for one campaign."""
+
+    data = build_campaign_timeline(
+        campaign_id,
+        detection=detection,
+        tenant_ids=principal.tenants,
+    )
+    if data is None:
+        raise NotFound("The requested campaign does not exist.")
+    return envelope(data, request_id)
+
+
+@router.get("/campaigns/{campaign_id}/graph/paths")
+def get_campaign_entity_path(
+    campaign_id: str,
+    source_entity_id: str = Query(min_length=1, max_length=128),
+    target_entity_id: str = Query(min_length=1, max_length=128),
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    repository: WorkbenchRepository = Depends(get_repository),
+    principal: Principal = Depends(get_principal),
+    max_depth: int = Query(default=3, ge=1, le=3),
+    neighbors_per_entity: int = Query(default=20, ge=1, le=50),
+    max_expansions: int = Query(default=100, ge=1, le=200),
+) -> dict[str, object]:
+    """Return one bounded shortest entity path rooted in a campaign."""
+
+    campaign = detection.get_campaign(campaign_id, tenant_ids=principal.tenants)
+    if campaign is None:
+        raise NotFound("The requested campaign does not exist.")
+    campaign_entities = {str(item) for item in campaign.get("entity_ids", [])}
+    if source_entity_id not in campaign_entities:
+        raise ValidationFailed("source_entity_id must belong to the campaign.")
+    path = find_entity_path(
+        source_entity_id=source_entity_id,
+        target_entity_id=target_entity_id,
+        repository=repository,
+        tenant_ids=principal.tenants,
+        max_depth=max_depth,
+        neighbors_per_entity=neighbors_per_entity,
+        max_expansions=max_expansions,
+    )
+    if path is None:
+        raise NotFound("The requested source or target entity does not exist.")
+    return envelope(path, request_id)
 
 
 @router.post("/campaigns/{campaign_id}/promote")

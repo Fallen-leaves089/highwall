@@ -147,6 +147,8 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 39 | Finding 只做 24 小时案件草案，无法形成跨天/跨周战役 | 新增 M3.1 `CampaignCorrelator`：默认 7 天窗口、72 小时阶段间隔、至少两个不同规则且共享实体；Campaign 持久化到 detection SQLite，`detect`/watch 自动重算；新增 `campaign`、`campaigns` CLI 与 `/api/v1/campaigns` 只读接口；新增 6 条 campaign 平台用例和 1 条 Console API 租户隔离用例 |
 | 40 | Campaign 列表无法直接支撑实体关联调查 | 新增 `/api/v1/campaigns/{id}/investigation`：按 ID 读取 Finding，使用现有实体仓库组装实体快照和一跳图，列出共享实体 Campaign；图节点硬上限 201、每实体邻居上限 50；新增 1 条 Console API 图调查用例 |
 | 41 | Campaign 无法进入正式案件治理流程 | 新增 `/api/v1/campaigns/{id}/promote`：仅 analyst 及以上、仅 open 状态；确定性 Case ID、幂等创建、Finding 证据数、实体范围和 ATT&CK 摘要进入案件；首次创建写 `case.created` 审计；新增 3 条权限/幂等/状态用例 |
+| 42 | Campaign 证据无法按统一事件时间线回看 | 新增 `/campaigns/{id}/timeline`：Finding Evidence 去重排序，关联规则、技术、战术、来源和最大阶段间隔；新增 1 条 Console API 用例 |
+| 43 | 调查图只能看一跳，无法回答“两个实体如何连接” | 新增 `/campaigns/{id}/graph/paths`：源实体必须属于 Campaign，最大深度 3、邻居≤50、扩展≤200；返回节点、边、长度和截断状态；新增 1 条路径用例 |
 
 ## 3. 已知限制
 
@@ -183,6 +185,8 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
   写回；图节点超过上限时按实体 ID 稳定截断，前端必须显示截断状态。
 - M3.3 转案只创建 `triage` 案件，不自动确认 APT 归因、不改变 Campaign 状态，也不执行
   响应动作。Campaign 与 Case 的双向状态同步和人工合并仍是后续阶段。
+- M3.4/3.5 时间线与路径是只读快照，不包含跨存储事务、多路径排序、图算法服务或
+  时间切片；路径预算耗尽时只返回稳定截断结果。
 - 演示模式单租户；多租户范围校验已实现，但只有 live 模式才有多租户身份来源。
 
 ## 4. 验证命令与结果
@@ -190,10 +194,10 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 ```powershell
 # 后端
 cd subprojects/platform/console-api
-python -m unittest discover -s tests -v      # 214 passed, 6 skipped
+python -m unittest discover -s tests -v      # 216 passed, 6 skipped
 $env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
 python -m unittest tests.test_atomic_audit_postgres -v  # 6 passed against PostgreSQL
-# Full suite with that DSN and the console bundle built: 220 tests run
+# Full suite with that DSN and the console bundle built: 222 tests run
 python -m ruff check highwall_console_api tests   # All checks passed
 python -m mypy highwall_console_api                 # Success: 32 source files
 
