@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Callable
 
+from .campaign import CampaignCorrelator, CampaignError
 from .detection import DetectionEngine, DetectionRun
 from .detection_store import DetectionStore
 from .event import canonical_timestamp, utc_now
@@ -23,6 +24,7 @@ class DetectionRunnerResult:
     evaluated_events: int
     new_events: int
     run: DetectionRun | None
+    campaigns: int
     checkpoint: tuple[str, str] | None
     has_more: bool
 
@@ -45,6 +47,8 @@ class DetectionRunner:
         batch_size: int = 5000,
         lookback_seconds: int = 86400,
         poll_interval_seconds: float = 30.0,
+        campaign_window_days: int = 7,
+        campaign_max_gap_hours: int = 72,
     ) -> None:
         if not tenant_id or len(tenant_id) > 128:
             raise DetectionRunnerError("tenant_id is required and must be up to 128 characters")
@@ -61,6 +65,13 @@ class DetectionRunner:
         self.batch_size = batch_size
         self.lookback_seconds = lookback_seconds
         self.poll_interval_seconds = poll_interval_seconds
+        try:
+            self.campaign_correlator = CampaignCorrelator(
+                window_days=campaign_window_days,
+                max_gap_hours=campaign_max_gap_hours,
+            )
+        except CampaignError as exc:
+            raise DetectionRunnerError(str(exc)) from exc
         max_window = max(rule.window_seconds for rule in self.engine.rules)
         if lookback_seconds < max_window:
             raise DetectionRunnerError("lookback_seconds must cover the largest rule window")
@@ -89,6 +100,7 @@ class DetectionRunner:
                 evaluated_events=0,
                 new_events=0,
                 run=None,
+                campaigns=0,
                 checkpoint=checkpoint,
                 has_more=False,
             )
@@ -99,6 +111,10 @@ class DetectionRunner:
             window_end=max(event.observed_at for event in events),
         )
         self.store.put_run(run)
+        campaigns = self.campaign_correlator.correlate(
+            self.store.list_findings(tenant_id=self.tenant_id, limit=5000)
+        )
+        self.store.put_campaigns(campaigns)
         latest = max((event.observed_at, event.event_id) for event in new_events) if new_events else checkpoint
         if new_events and latest is not None:
             self.store.set_checkpoint(
@@ -112,6 +128,7 @@ class DetectionRunner:
             evaluated_events=len(events),
             new_events=len(new_events),
             run=run,
+            campaigns=len(campaigns),
             checkpoint=latest,
             has_more=len(events) >= self.batch_size,
         )

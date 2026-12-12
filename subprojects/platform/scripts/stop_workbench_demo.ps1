@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File subprojects/platform/scripts/stop_workbench_demo.ps1 -Port 18094
 
 param(
-    [int]$Port = 18093
+    [int]$Port = 14093
 )
 
 $ErrorActionPreference = 'Stop'

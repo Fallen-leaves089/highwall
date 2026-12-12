@@ -28,6 +28,17 @@
   分析师可幂等转案。
 - `detection_runner.py`：持续检测运行器，持久化租户 checkpoint，使用超过最大规则窗口的
   lookback 处理迟到事件，批量有界并幂等 upsert。
+- `canonical_connector.py`：canonical JSONL 数据源连接器，持久化文件 identity/offset 游标，
+  先写事件库和 DLQ 再推进游标，支持中断恢复。
+- `connector_health.py`：持久化连接器最后尝试/成功时间、积压字节、重复、schema/JSON
+  错误与连续失败；`source-status` 和采集器 `/healthz` 统一使用
+  `healthy/running/degraded/stale/broken/disabled` 判定。
+- `connector_runtime.py`：严格 `highwall.connector-manifest.v1` 解析、多源顺序监管、
+  单源失败隔离和独立指数退避；示例清单位于 `subprojects/platform/config/connectors.example.json`。
+- `http_pull.py`：受限 HTTP JSON GET、主机白名单、TLS、环境变量 Bearer 凭据、
+  响应预算、checkpoint、分页和 429/5xx 可重试语义。
+- `campaign.py`：跨天 Finding 关联、共享实体约束、阶段间隔限制、稳定 Campaign ID、
+  ATT&CK/证据聚合；DetectionStore 持久化，Console API 提供租户隔离只读接口。
 - 响应执行：批准计划通过显式确认进入持久化 `queued` 状态，再调用白名单适配器；执行 ID
   由租户、审批和计划哈希确定性生成，重试复用同一幂等键。
 - `plans.py`：响应计划与回放计划的确定性 `sha256:` 摘要，服务端重算后再比较。
@@ -119,11 +130,19 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 24 | Retry 重复提交错误的动作 | 记录失败来源（查询 / 预演 / 回放），Retry 按来源重试对应动作并显示区分标签；新增 2 条用例 |
 | 25 | Hunt 的 Admin 宽时间窗仍用本地角色 | Hunt 的宽窗口确认框与 7 天窗口校验改用会话生效角色：Live admin 可用宽窗口，Live viewer 即使本地残留 admin 角色也不会看到该控件且请求被客户端拒绝；新增 3 条用例（Live admin 宽窗口、Live viewer 残留 admin、demo admin 保留能力） |
 | 26 | 前端缺少语言包 | 新增 `src/i18n/`：英文为契约、中文包必须覆盖全部 key（缺失即编译失败）；头部新增语言切换器并持久化到 `localStorage`；全部界面文案、无障碍标签、时间戳区域格式随之切换；新增 5 条用例（英文默认、切中文、列表翻译、偏好持久化、文档 lang 属性） |
-| 26 | Live 审计仍是进程内状态且业务写入与审计非原子 | Live 使用 PostgreSQL `workbench_audit_log`；案件修改、审批和保存查询在同一事务中写业务行与审计行，任一写入失败全部回滚。导出、预演和回放仍需审计可用；真实回放在执行器运行前检查。`WORKBENCH_AUDIT_DSN` 必须与控制面 DSN 一致；新增强制审计失败回滚、审批拒绝审计和持久化行映射测试 |
-| 27 | 审批后没有类型化响应执行器 | 新增 `/approvals/{id}/execute`：仅执行已批准且未过期计划，校验服务端计划哈希和确定性确认串；Responder 可执行，R3 还要求 Admin 与不可逆风险确认；先原子持久化 `queued` 与审计，再调用适配器；成功/失败/尝试次数和错误码持久化，重试复用同一 `execution_id`。Demo 提供无副作用模拟器，Live 默认关闭 |
-| 28 | 检测 Finding 只能通过 CLI 查看，无法进入工作台 | 新增租户隔离的 `/findings`、`/case-drafts` 和分析师 `promote` 接口；草案转正式 `triage` 案件，使用确定性 case ID 保持幂等，首次创建写 `case.created` 审计；前端新增 Detections 页面展示规则版本、ATT&CK、证据、实体和草案，不自动执行响应 |
+| 27 | 负责人筛选用的是 datalist 输入框，弹层样式与其它筛选器不一致 | 改为与 Severity/Status 相同的 `<select>`；选项来自新增的 `GET /api/v1/cases/owners`（租户作用域内的去重负责人），不再硬编码；保留「全部负责人」与「只看我的」两个固定项；新增 4 条后端用例与 3 条前端用例 |
+| 28 | 宿主动态端口保留导致 18093 无法绑定 | 工作台 API 默认端口改为 14093（Windows 保留段 15867-18786），端口仍可用 `WORKBENCH_API_PORT` 覆盖；启动、停止、E2E、文档同步更新 |
+| 32 | Live 审计仍是进程内状态且业务写入与审计非原子 | Live 使用 PostgreSQL `workbench_audit_log`；案件修改、审批和保存查询在同一事务中写业务行与审计行，任一写入失败全部回滚。导出、预演和回放仍需审计可用；真实回放在执行器运行前检查。`WORKBENCH_AUDIT_DSN` 必须与控制面 DSN 一致；新增强制审计失败回滚、审批拒绝审计和持久化行映射测试 |
+| 33 | 审批后没有类型化响应执行器 | 新增 `/approvals/{id}/execute`：仅执行已批准且未过期计划，校验服务端计划哈希和确定性确认串；Responder 可执行，R3 还要求 Admin 与不可逆风险确认；先原子持久化 `queued` 与审计，再调用适配器；成功/失败/尝试次数和错误码持久化，重试复用同一 `execution_id`。Demo 提供无副作用模拟器，Live 默认关闭 |
+| 34 | 检测 Finding 只能通过 CLI 查看，无法进入工作台 | 新增租户隔离的 `/findings`、`/case-drafts` 和分析师 `promote` 接口；草案转正式 `triage` 案件，使用确定性 case ID 保持幂等，首次创建写 `case.created` 审计；前端新增 Detections 页面展示规则版本、ATT&CK、证据、实体和草案，不自动执行响应 |
 | 29 | 检测只能一次性运行，进程重启会重复或漏处理 | 新增 `DetectionRunner` 和 `detect --watch`；checkpoint 持久化在 detection SQLite，按最大规则窗口回看迟到事件，先幂等 upsert Finding/草案再推进水位；新增 3 条运行器测试 |
 | 30 | 只有事件信封，没有多源接入的受控字段边界 | 新增 IdP、EDR、网络和云审计 canonical adapters；拒绝未知字段和自由命令，统一映射实体、事件类别、证据引用和 ATT&CK 候选；新增 `normalize-source` CLI 与首条跨源攻击链测试 |
+| 31 | canonical 源只能一次性导入，进程重启会重复或丢数据 | 新增 `connect-source` JSONL connector：完整行读取、文件 identity/offset 游标、事件库幂等写入、坏记录 DLQ、失败不推进游标；新增 4 条连接器测试和 1 条 CLI 测试 |
+| 35 | 连接器没有可运营的源健康状态 | 新增持久化 `highwall.connector-health.v1`：最后成功时间、游标积压、重复、schema/JSON 错误、DLQ 拒绝和连续失败；新增 `source-status` 与采集器 `/healthz.connectors`，状态查询使用 SQLite 只读连接；新增 10 条平台回归测试 |
+| 36 | 多个 canonical 源只能各自启动独立进程，没有统一配置和失败隔离 | 新增严格 JSON connector manifest 与 `run-connectors`：拒绝未知字段、重复 ID 和重复目标；顺序执行多源，缺源/单源异常不阻断后续源；失败源独立指数退避；新增 10 条清单、监管器和 CLI 用例 |
+| 37 | 长时间运行时缺少单实例保护、持久退避、运行中断识别和 DLQ 幂等 | 新增 SQLite worker lease；连续失败数跨重启恢复；运行开始/结束和超时中断可观测；禁用源进入健康状态；DLQ 使用稳定 ID 去重；多源启动确定性错峰；`--summary-only` 移除完整路径健康对象 |
+| 38 | 没有安全的通用 HTTP API 拉取路径 | 新增 `pull-http`：主机白名单、非回环 HTTPS、禁止重定向和内嵌凭据、TLS 默认校验、响应大小/超时/页数预算、环境变量 Bearer token、checkpoint、幂等 DLQ 和 429/5xx 可重试语义；新增 10 条 HTTP 契约测试 |
+| 39 | Finding 只做 24 小时案件草案，无法形成跨天/跨周战役 | 新增 M3.1 `CampaignCorrelator`：默认 7 天窗口、72 小时阶段间隔、至少两个不同规则且共享实体；Campaign 持久化到 detection SQLite，`detect`/watch 自动重算；新增 `campaign`、`campaigns` CLI 与 `/api/v1/campaigns` 只读接口；新增 6 条 campaign 平台用例和 1 条 Console API 租户隔离用例 |
 
 ## 3. 已知限制
 
@@ -148,6 +167,14 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
   SQLite 后才会显示 Finding。M2.1 仍只有 5 条初始 P0 规则，不连接真实 IdP/EDR/网络源。
 - 持续检测目前基于 SQLite QueryService；ClickHouse 生产源可复用 `EventQueryService` 接口，
   但尚未完成跨源 connector、调度 HA、死信重试和检测 SLO 演练。
+- 连接器健康状态当前保存在本地 SQLite，尚未复制到 PostgreSQL/ClickHouse，也没有外部告警
+  路由、凭据到期指标或集中连接器调度；采集器只提供只读状态汇总。
+- M2.6 监管器是单进程顺序执行，不提供租约、主备选举、热加载或跨节点 HA；清单更新后需
+  重启监管进程。租约已在 M2.7 修订中补齐，但跨节点主备选举和热加载仍未实现。
+- M2.7 HTTP pull 不绑定 DNS 解析结果；生产部署仍需通过可信 DNS、出站防火墙和代理固定
+  目标，防止白名单主机解析漂移。厂商专用字段映射、OAuth 刷新和 API 限流配额仍未实现。
+- M3.1 Campaign 仍是基于 Finding、实体和有限时间间隔的关联快照，不包含人工确认、
+  战役合并/拆分、跨组织归因、长期状态机或情报驱动评分；前端只提供了需求文档，尚未实施。
 - 演示模式单租户；多租户范围校验已实现，但只有 live 模式才有多租户身份来源。
 
 ## 4. 验证命令与结果
@@ -155,10 +182,10 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 ```powershell
 # 后端
 cd subprojects/platform/console-api
-python -m unittest discover -s tests -v      # 205 passed, 6 skipped
+python -m unittest discover -s tests -v      # 210 passed, 6 skipped
 $env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
 python -m unittest tests.test_atomic_audit_postgres -v  # 6 passed against PostgreSQL
-# Full suite with that DSN and the console bundle built: 211 passed
+# Full suite with that DSN and the console bundle built: 216 tests run
 python -m ruff check highwall_console_api tests   # All checks passed
 python -m mypy highwall_console_api                 # Success: 32 source files
 
@@ -168,16 +195,16 @@ python scripts/build_workbench_fixtures.py --check  # fixtures are up to date
 
 # 平台原有实现未受影响
 cd subprojects/platform
-python -m unittest discover -s tests -v      # 103 passed
+python -m unittest discover -s tests -v      # 153 passed
 python -m ruff check highwall_platform tests # All checks passed
-python -m mypy                               # Success: 22 source files
+python -m mypy                               # Success: 27 source files
 
 # 前端
 cd subprojects/platform/console
 npm ci
 npm run lint            # eslint . 无告警
 npm run typecheck       # tsc --noEmit 无错误
-npm run test            # 11 个文件 / 49 个用例全部通过
+npm run test            # 12 个文件 / 52 个用例全部通过
 npm run build           # vite build 成功
 npm run test:e2e        # 30 个用例全部通过（10 个场景 x 3 个视口）
 ```
@@ -192,10 +219,12 @@ pwsh subprojects/platform/scripts/start_workbench_demo.ps1
 ```
 
 该脚本在没有 `console/dist` 时先执行 `npm ci && npm run build`，然后由同一个进程在
-`http://127.0.0.1:18093/` 提供控制台页面和 `/api/v1` 接口。
+`http://127.0.0.1:14093/` 提供控制台页面和 `/api/v1` 接口。
 
 ## 5. 相关文档
 
 - [`../subprojects/platform/console-api/README.md`](../subprojects/platform/console-api/README.md)
 - [`../subprojects/platform/console/README.md`](../subprojects/platform/console/README.md)
 - [`APT-M1-SERVICE-BOUNDARIES.md`](APT-M1-SERVICE-BOUNDARIES.md)
+- [`APT-WORKBENCH-SOURCE-HEALTH-REQUIREMENTS.md`](APT-WORKBENCH-SOURCE-HEALTH-REQUIREMENTS.md)
+- [`APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)

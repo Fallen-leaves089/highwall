@@ -1,0 +1,38 @@
+{
+  "schema_version": "highwall.connector-manifest.v1",
+  "startup_jitter_seconds": 2.0,
+  "connectors": [
+    {
+      "connector_id": "idp-main",
+      "source_type": "idp",
+      "tenant_id": "tenant_demo",
+      "source_id": "idp-main",
+      "input": "../.runtime-platform/sources/idp.jsonl",
+      "dead_letter": "../.runtime-platform/sources/idp.dlq",
+      "start_at": "end",
+      "enabled": true,
+      "batch_size": 1000,
+      "max_bytes_per_poll": 1048576,
+      "max_line_bytes": 262144,
+      "poll_interval_seconds": 5.0
+    },
+    {
+      "connector_id": "edr-main",
+      "source_type": "edr",
+      "tenant_id": "tenant_demo",
+      "source_id": "edr-main",
+      "input": "../.runtime-platform/sources/edr.jsonl",
+      "start_at": "end",
+      "poll_interval_seconds": 10.0
+    },
+    {
+      "connector_id": "cloud-audit",
+      "source_type": "cloud",
+      "tenant_id": "tenant_demo",
+      "source_id": "cloud-audit",
+      "input": "../.runtime-platform/sources/cloud.jsonl",
+      "start_at": "end",
+      "enabled": false
+    }
+  ]
+}

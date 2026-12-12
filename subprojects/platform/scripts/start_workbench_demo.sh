@@ -37,12 +37,12 @@ fi
 
 export WORKBENCH_MODE=demo
 export WORKBENCH_API_LISTEN=127.0.0.1
-export WORKBENCH_API_PORT=18093
+export WORKBENCH_API_PORT=14093
 export WORKBENCH_RESPONSE_EXECUTOR=simulated
 if [ -f "$DIST_ROOT/index.html" ]; then
     export WORKBENCH_CONSOLE_DIST="$DIST_ROOT"
 fi
 
-echo "workbench demo: http://127.0.0.1:18093/ (API under /api/v1)"
+echo "workbench demo: http://127.0.0.1:14093/ (API under /api/v1)"
 cd "$API_ROOT"
 exec python -m highwall_console_api

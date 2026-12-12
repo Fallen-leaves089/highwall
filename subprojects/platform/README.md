@@ -16,6 +16,11 @@
 - M2.1 声明式检测引擎、稳定 Finding、案件草案关联和 SQLite 持久化。
 - M2.2 可恢复持续检测运行器（checkpoint、lookback、批量有界）。
 - M2.3 IdP/EDR/网络/云审计 canonical source adapters 与首条跨源攻击链。
+- M2.4 canonical JSONL source connector：文件游标、轮转恢复、幂等写入和 DLQ。
+- M2.5 source health：连接器最后成功时间、积压、重复、schema/JSON 错误和 DLQ 分类。
+- M2.6 connector runtime：严格 JSON 清单、多源顺序监管、独立失败隔离和指数退避。
+- M2.7 bounded HTTP pull：主机白名单、TLS、凭据环境变量、响应预算、checkpoint 和分页。
+- M3.1 campaign correlation：跨天实体关联、ATT&CK 技术聚合、稳定 Campaign 与只读 API。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
 当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，
@@ -40,7 +45,7 @@ pwsh subprojects/platform/scripts/start_workbench_demo.ps1
 ```powershell
 cd subprojects/platform/console-api
 python -m pip install -e ".[dev]"
-python -m highwall_console_api          # http://127.0.0.1:18093
+python -m highwall_console_api          # http://127.0.0.1:14093
 
 cd subprojects/platform/console
 npm ci
@@ -81,6 +86,17 @@ python -m highwall_platform serve `
   --source-id edge-main `
   --tenant-id tenant_demo `
   --database .runtime-platform/events.sqlite3
+```
+
+如需在采集器 `/healthz` 中汇总 canonical source connector 状态，可将只读状态库一并挂载：
+
+```powershell
+python -m highwall_platform serve `
+  --source-id edge-main `
+  --tenant-id tenant_demo `
+  --database .runtime-platform/events.sqlite3 `
+  --connector-state-database .runtime-platform/canonical-source-state.sqlite3 `
+  --connector-stale-after 300
 ```
 
 采集请求：
@@ -230,6 +246,39 @@ python -m highwall_platform detect `
 运行器先 upsert Finding / 案件草案，最后推进 checkpoint；进程在两者之间中断时，重叠回看
 会重复评估但不会产生重复记录。
 
+### M3.1 Campaign Correlation
+
+跨天/跨周战役关联以 Finding 的共享实体为边，默认允许最长 7 天活动窗口和 72 小时阶段间隔。
+至少两个不同规则、且位于同一实体连通组内的 Finding 才会形成 Campaign：
+
+```powershell
+python -m highwall_platform campaign `
+  --detection-database .runtime-platform/detections.sqlite3 `
+  --tenant-id tenant_demo `
+  --window-days 7 `
+  --max-gap-hours 72 `
+  --json
+```
+
+`detect` 和 `detect --watch` 会在 Finding 落盘后自动重算 Campaign。查询已持久化战役：
+
+```powershell
+python -m highwall_platform campaigns `
+  --detection-database .runtime-platform/detections.sqlite3 `
+  --tenant-id tenant_demo `
+  --status open `
+  --json
+```
+
+Campaign 保存稳定 ID、Finding、实体、ATT&CK 技术、数据源、证据事件、首末观测时间和置信度。
+Console API 提供租户隔离的只读接口：
+
+- `GET /api/v1/campaigns`
+- `GET /api/v1/campaigns/{campaign_id}`
+
+前端实施要求见
+[`../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)。
+
 将 canonical source JSONL 转为统一事件信封：
 
 ```powershell
@@ -244,6 +293,100 @@ python -m highwall_platform normalize-source `
 The source types `idp|edr|network|cloud` may be used. Source records reject unknown fields and
 accept only the documented canonical keys; vendor connectors must map their
 responses into this bounded shape before submitting them.
+
+将持续写入的 canonical JSONL 源接入事件库：
+
+```powershell
+python -m highwall_platform connect-source `
+  --source-type idp `
+  --input idp.jsonl `
+  --database .runtime-platform/events.sqlite3 `
+  --state-database .runtime-platform/idp-state.sqlite3 `
+  --tenant-id tenant_demo `
+  --source-id idp-main `
+  --start-at end
+```
+
+连接器只处理完整换行记录；先写事件库/DLQ，最后推进文件 identity + offset 游标。
+坏记录进入 DLQ，不静默跳过；进程中断后重试依赖事件 ID 幂等去重。
+
+连接器在同一状态库持久化 `highwall.connector-health.v1` 健康记录。查询全部已登记源：
+
+```powershell
+python -m highwall_platform source-status `
+  --state-database .runtime-platform/canonical-source-state.sqlite3 `
+  --stale-after 300 `
+  --json `
+  --fail-on-unhealthy
+```
+
+状态区分 `healthy`、`running`、`degraded`、`stale`、`broken` 和 `disabled`，并给出最后成功时间、
+`source_backlog_bytes`、`source_duplicate_total`、schema/JSON 错误、DLQ 拒绝总数与
+连续失败次数。状态查询使用 SQLite 只读连接，不修改运行状态。
+
+多个 canonical 源使用严格 JSON 清单声明：
+
+```powershell
+python -m highwall_platform run-connectors `
+  --manifest config/connectors.example.json `
+  --database .runtime-platform/events.sqlite3 `
+  --state-database .runtime-platform/canonical-source-state.sqlite3 `
+  --once `
+  --json `
+  --fail-on-degraded
+```
+
+示例见 [`config/connectors.example.json`](config/connectors.example.json)。清单规则：
+
+- 只接受 `highwall.connector-manifest.v1`，拒绝未知字段、重复 `connector_id` 和重复目标。
+- 相对路径以清单目录为基准解析；`dead_letter` 为空时使用 `<input>.dlq`。
+- 单源 `enabled=false` 时不执行，并在一次性报告中标记 `disabled`。
+- 最多 256 个源；单进程按清单顺序执行，避免并发游标和 SQLite 写竞争。
+- 单源异常不终止其他源；失败源使用独立指数退避，成功后退避重置。
+- 同一清单由持久化 worker lease 保证只有一个活动监管器；崩溃后租约到期可接管。
+- `startup_jitter_seconds` 对首次执行做确定性错峰；持久化连续失败数会在重启后继续退避。
+- `--once` 适合 CI/巡检；省略时持续按每个源的 `poll_interval_seconds` 调度。
+- 一次性运行遇到执行失败或 broken 源返回退出码 1；`--fail-on-degraded` 进一步把
+  stale/degraded 也视为失败，且只能与 `--once` 使用。
+- `--summary-only` 从 JSON 中移除完整健康对象，避免把源路径写入工单或日志附件。
+
+### M2.7 受限 HTTP Pull
+
+```powershell
+$env:IDP_PULL_TOKEN = "<workload token>"
+python -m highwall_platform pull-http `
+  --endpoint https://idp.example.test/api/events `
+  --allowed-host idp.example.test `
+  --source-type idp `
+  --tenant-id tenant_demo `
+  --source-id idp-api `
+  --credential-env IDP_PULL_TOKEN `
+  --database .runtime-platform/events.sqlite3 `
+  --state-database .runtime-platform/canonical-source-state.sqlite3 `
+  --dead-letter .runtime-platform/http-dlq/idp-api.dlq `
+  --once `
+  --json `
+  --fail-on-degraded
+```
+
+接口契约固定为：
+
+```json
+{
+  "records": [],
+  "checkpoint": "opaque-next-checkpoint",
+  "has_more": false
+}
+```
+
+- `records` 必须是 canonical IdP/EDR/network/cloud 记录数组。
+- `checkpoint` 必须非空并在每页推进；写入事件库和幂等 DLQ 后才提交。
+- `has_more=true` 时在当前轮继续请求，单轮页数由 `--max-pages` 限制。
+- 非回环 HTTP 一律拒绝；生产端点必须使用 HTTPS。
+- 主机必须出现在 `--allowed-host`；URL 不得含内嵌凭据、查询串或 fragment。
+- 不跟随重定向；429/5xx 标记为可重试，`Retry-After` 上限 3600 秒。
+- bearer token 只从 `--credential-env` 指定的环境变量读取，不进入参数、清单或日志。
+- 响应声明大小和实际读取都受 `--max-response-bytes` 限制。
 
 详情见 [`../../docs/APT-ATTACK-COVERAGE.md`](../../docs/APT-ATTACK-COVERAGE.md)。
 
@@ -294,3 +437,5 @@ npm run test:e2e
 - [`../../docs/APT-M1-SERVICE-BOUNDARIES.md`](../../docs/APT-M1-SERVICE-BOUNDARIES.md)
 - [`../../docs/APT-WORKBENCH-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-REQUIREMENTS.md)
 - [`../../docs/APT-WORKBENCH-IMPLEMENTATION-SPEC.md`](../../docs/APT-WORKBENCH-IMPLEMENTATION-SPEC.md)
+- [`../../docs/APT-WORKBENCH-SOURCE-HEALTH-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-SOURCE-HEALTH-REQUIREMENTS.md)
+- [`../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)

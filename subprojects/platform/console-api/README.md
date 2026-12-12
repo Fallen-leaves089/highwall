@@ -16,7 +16,7 @@ python -m pip install -e ".[dev]"
 python -m highwall_console_api
 ```
 
-The API listens on `http://127.0.0.1:18093` and only binds to loopback in demo mode.
+The API listens on `http://127.0.0.1:14093` and only binds to loopback in demo mode.
 
 To serve the built console from the same process:
 
@@ -37,7 +37,7 @@ homepage. A request for a missing static file still returns 404.
 |---|---|---|
 | `WORKBENCH_MODE` | `demo` | `live` |
 | `WORKBENCH_API_LISTEN` | `127.0.0.1` only, any other host is refused | deployment managed |
-| `WORKBENCH_API_PORT` | `18093` | `18093` |
+| `WORKBENCH_API_PORT` | `14093` | `14093` |
 | `WORKBENCH_FIXTURE_DIR` | optional override | not read at all |
 | `WORKBENCH_TRUSTED_IDENTITY_HEADER` | not used, the demo role header is used | required, the identity comes from the trusted proxy |
 | `WORKBENCH_TRUSTED_TENANT_HEADER` | not used | optional, defaults to `x-forwarded-tenant`, defines the tenant scope |
@@ -115,6 +115,7 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 | `GET` | `/api/v1/session` | mode, active role and the resource budgets |
 | `GET` | `/api/v1/health` | API state plus every monitored component |
 | `GET` | `/api/v1/cases` | case queue, filter by severity, status, owner, text and time |
+| `GET` | `/api/v1/cases/owners` | distinct owners of the cases in the tenant scope, for the owner filter |
 | `GET` | `/api/v1/cases/{case_id}` | case summary, advisory and involved entities |
 | `PATCH` | `/api/v1/cases/{case_id}` | change status and owner (analyst and above) |
 | `GET` | `/api/v1/cases/{case_id}/timeline` | timeline and evidence list |
@@ -133,6 +134,8 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 | `POST` | `/api/v1/approvals/{approval_id}/execute` | execute one approved plan through a typed adapter |
 | `GET` | `/api/v1/findings` | tenant-scoped detection findings |
 | `GET` | `/api/v1/case-drafts` | tenant-scoped detection case drafts |
+| `GET` | `/api/v1/campaigns` | tenant-scoped long-running campaigns |
+| `GET` | `/api/v1/campaigns/{campaign_id}` | one tenant-scoped campaign |
 | `POST` | `/api/v1/case-drafts/{draft_id}/promote` | idempotently promote a draft into a triage case |
 | `GET` | `/api/v1/audit` | redacted audit trail (admin only) |
 
@@ -242,6 +245,8 @@ python scripts/build_workbench_fixtures.py --check
 - Detection findings and case drafts can be read when `WORKBENCH_DETECTION_DATABASE` points
   to the platform SQLite detection store. Promotion creates an idempotent triage case and
   writes `case.created`; it never executes a response action.
+- Campaigns are generated and persisted by the platform detection runner/CLI and exposed as
+  read-only records. The console API never recomputes campaign correlation in the browser.
 - Atomic management writes require the audit store to be the same PostgreSQL database as the
   control plane, so `WORKBENCH_AUDIT_DSN` must match `WORKBENCH_POSTGRES_DSN`. An independent
   audit sink will require a reviewed replication or export pipeline.

@@ -1,0 +1,119 @@
+# HighWall Workbench M3 Campaign 前端需求
+
+- 状态：后端 campaign 契约已实现，前端待实施。
+- 范围：在现有 `Detections` 模块中增加 Campaign 视图与详情，不新增一级导航。
+- 交付性质：产品需求文档，随平台源码维护；不包含演示专用逻辑。
+
+## 1. 后端契约
+
+```http
+GET /api/v1/campaigns?status=open&limit=100
+GET /api/v1/campaigns/{campaign_id}
+```
+
+列表响应中的 campaign 字段：
+
+```json
+{
+  "campaign_id": "campaign_...",
+  "tenant_id": "tenant-demo",
+  "name": "Long-running campaign involving asset-web",
+  "summary": "3 findings across 3 rules and 3 ATT&CK techniques.",
+  "severity": "critical",
+  "finding_ids": ["finding_a", "finding_b", "finding_c"],
+  "entity_ids": ["asset-web"],
+  "techniques": ["T1059", "T1071.001", "T1595"],
+  "tactics": ["command-and-control", "execution", "reconnaissance"],
+  "data_sources": ["edr", "highwall.edge", "network"],
+  "evidence_event_ids": ["event_a", "event_b", "event_c"],
+  "first_seen": "2026-12-01T10:00:00.000Z",
+  "last_seen": "2026-12-10T10:05:00.000Z",
+  "confidence": 0.82,
+  "status": "open",
+  "created_at": "2026-12-10T10:06:00.000Z"
+}
+```
+
+所有请求沿用当前 Workbench 会话、RBAC 和租户范围。前端不得直连 detection SQLite。
+
+## 2. Detections 页面结构
+
+现有 Findings / Case Drafts 区域增加一个 `Campaigns` 分段视图，使用同一页面级筛选栏：
+
+- Status：All / Open / Closed / Suppressed。
+- Severity：All / Critical / High / Medium / Low。
+- Entity：文本搜索，250 ms 去抖。
+- Technique：按 ATT&CK ID 过滤。
+- Limit：默认 100，最大 500。
+
+桌面端使用紧凑表格，移动端改为纵向条目。不得使用嵌套卡片。
+
+## 3. Campaign 列表
+
+默认列：
+
+| 列 | 要求 |
+|---|---|
+| Campaign | `name`，辅助显示稳定 campaign ID 的短哈希 |
+| Severity | 图标 + 文本，不只依赖颜色 |
+| Activity window | `first_seen` 到 `last_seen`，显示持续小时/天 |
+| Findings | `finding_ids.length` |
+| Techniques | 最多三个 ATT&CK badge，其余显示 `+N` |
+| Entities | 最多两个实体，其余显示 `+N` |
+| Confidence | 百分比；不得显示成攻击成功概率 |
+
+默认排序：severity 降序、`last_seen` 降序、campaign ID 升序。
+
+## 4. Campaign 详情
+
+点击条目打开右侧只读抽屉：
+
+- 名称、严重度、状态、置信度、租户范围。
+- 首次/最后观测时间和持续时长。
+- 阶段摘要：Finding 按时间排序，显示规则 ID、ATT&CK 技术、证据数。
+- 实体列表：用户、资产、设备、网络对象，点击可打开现有实体抽屉。
+- 数据源和证据事件 ID；不显示原始日志正文。
+- 关联 Finding 列表，可以从 Finding 打开已有详情。
+- 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动创建或批准案件。
+
+详情中不得提供“合并战役”“修改严重度”“关闭”或“自动响应”按钮。这些动作需要独立治理与审计。
+
+## 5. 状态与交互
+
+- 首次加载显示 skeleton。
+- 成功后每 30 秒刷新；页面不可见时暂停。
+- 提供 Refresh 图标按钮，请求中禁用。
+- 刷新失败保留旧数据并显示过期时间；首次失败显示完整错误状态。
+- 网络错误、403 和空列表使用不同文案。
+- 筛选无结果与系统确实没有 campaign 使用不同空状态。
+- Campaign 详情不得根据 Finding 数量在客户端重新计算严重度。
+
+## 6. 可访问性与国际化
+
+- 英文为契约，中文语言包必须覆盖全部 key。
+- 严重度、状态、ATT&CK 技术必须同时显示文本。
+- 抽屉支持 Esc 关闭并将焦点还给触发行。
+- 表格支持键盘导航。
+- 320 px、768 px、1440 px 均不得出现横向溢出、文本遮挡或不可读按钮。
+- 所有时间显示本地时区，同时可查看 UTC 绝对时间。
+
+## 7. 验收用例
+
+1. Campaign 列表按严重度、最后观测时间排序。
+2. severity、status、entity、technique 筛选组合正确。
+3. Campaign 详情按时间展示 findings，并能打开实体和 Finding 详情。
+4. 关联 Finding 跨越多天时，持续时间计算正确。
+5. 列表刷新失败保留旧数据并显示过期标记。
+6. viewer 可读；任何不存在的修改按钮都不得出现。
+7. 跨租户 campaign 不可见。
+8. 中英文切换后状态、严重度、表头和空状态完整翻译。
+9. 320 px、768 px、1440 px 无横向溢出。
+10. API 返回未知 technique/tactic 时保留原始 ID，不静默丢弃。
+
+## 8. 非目标
+
+- 不新增一级导航或营销式仪表盘。
+- 不在浏览器重算 campaign 关联关系。
+- 不提供 campaign 合并、拆分、关闭和响应动作。
+- 不从 fixture 伪造 campaign；没有真实数据时显示真实空状态。
+- 不把高置信度解释为已确认 APT 归因。

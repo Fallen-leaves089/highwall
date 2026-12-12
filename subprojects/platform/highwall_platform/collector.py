@@ -11,8 +11,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .bus import EventBus, EventBusError
+from .connector_health import (
+    HEALTH_KEY_PREFIX,
+    ConnectorHealthError,
+    connector_health_report,
+    utc_now,
+)
 from .event import EventEnvelope, EventValidationError
 from .jsonutil import JsonValidationError, loads_strict
+from .state import SQLiteStateStore, StateStoreError
 from .storage import EventSink, StorageError
 
 _LOG = logging.getLogger(__name__)
@@ -30,6 +37,7 @@ class CollectorConfig:
     max_body_bytes: int = 1024 * 1024
     max_events_per_batch: int = 1000
     request_timeout_seconds: float = 5.0
+    connector_stale_after_seconds: int = 300
 
     def __post_init__(self) -> None:
         for field_name, value, maximum in (
@@ -50,6 +58,8 @@ class CollectorConfig:
             raise CollectorConfigError("max_events_per_batch must be between 1 and 10000")
         if not 0.1 <= self.request_timeout_seconds <= 60:
             raise CollectorConfigError("request_timeout_seconds must be between 0.1 and 60")
+        if not 1 <= self.connector_stale_after_seconds <= 86400 * 30:
+            raise CollectorConfigError("connector_stale_after_seconds must be between 1 and 2592000")
 
 
 class CollectorServer(ThreadingHTTPServer):
@@ -63,10 +73,12 @@ class CollectorServer(ThreadingHTTPServer):
         store: EventSink,
         *,
         bus: EventBus | None = None,
+        connector_state_store: SQLiteStateStore | None = None,
     ) -> None:
         self.config = config
         self.store = store
         self.bus = bus
+        self.connector_state_store = connector_state_store
         super().__init__(address, CollectorHandler)
 
 
@@ -102,6 +114,17 @@ class CollectorHandler(BaseHTTPRequestHandler):
                 health["bus"] = self.server.bus.health()
             except EventBusError:
                 self._send_json(503, {"status": "bus_unavailable"})
+                return
+        if self.server.connector_state_store is not None:
+            try:
+                records = self.server.connector_state_store.list_prefix(HEALTH_KEY_PREFIX)
+                health["connectors"] = connector_health_report(
+                    records,
+                    stale_after_seconds=self.server.config.connector_stale_after_seconds,
+                    now=utc_now(),
+                )
+            except (ConnectorHealthError, StateStoreError):
+                self._send_json(503, {"status": "connector_state_unavailable"})
                 return
         health.update(
             {

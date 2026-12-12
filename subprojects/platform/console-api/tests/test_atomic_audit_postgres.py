@@ -58,7 +58,7 @@ class AtomicAuditPostgresTests(unittest.TestCase):
         settings = Settings(
             mode="live",
             host="127.0.0.1",
-            port=18093,
+            port=14093,
             trusted_identity_header="x-live-user",
             trusted_tenant_header="x-forwarded-tenant",
             postgres_dsn=TEST_DSN,

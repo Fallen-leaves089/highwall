@@ -37,6 +37,21 @@ class FakeDetectionRepository:
                 "created_at": "2026-12-10T10:05:01.000Z",
             }
         ]
+        self.campaigns = [
+            {
+                "campaign_id": "campaign_test",
+                "tenant_id": "tenant-demo",
+                "name": "Long-running campaign involving asset-web",
+                "summary": "3 findings across 3 rules and 3 ATT&CK techniques.",
+                "severity": "critical",
+                "finding_ids": ["finding_a", "finding_b", "finding_c"],
+                "entity_ids": ["asset-web"],
+                "techniques": ["T1059", "T1071.001", "T1595"],
+                "first_seen": "2026-12-01T10:00:00.000Z",
+                "last_seen": "2026-12-10T10:05:00.000Z",
+                "status": "open",
+            }
+        ]
 
     def list_findings(self, *, tenant_ids, status="", rule_id="", limit=100):
         del status, rule_id, limit
@@ -50,6 +65,15 @@ class FakeDetectionRepository:
         if "tenant-demo" not in tenant_ids:
             return None
         return next((item for item in self.drafts if item["case_draft_id"] == draft_id), None)
+
+    def list_campaigns(self, *, tenant_ids, status="", limit=100):
+        del status, limit
+        return self.campaigns if "tenant-demo" in tenant_ids else []
+
+    def get_campaign(self, campaign_id, *, tenant_ids):
+        if "tenant-demo" not in tenant_ids:
+            return None
+        return next((item for item in self.campaigns if item["campaign_id"] == campaign_id), None)
 
     def close(self):
         return None
@@ -70,6 +94,16 @@ class DetectionApiTests(unittest.TestCase):
         response = self.client.get("/api/v1/case-drafts", headers=role_headers("viewer"))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"][0]["case_draft_id"], "case_draft_test")
+
+    def test_campaigns_are_tenant_scoped(self) -> None:
+        response = self.client.get("/api/v1/campaigns", headers=role_headers("viewer"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"][0]["campaign_id"], "campaign_test")
+        detail = self.client.get("/api/v1/campaigns/campaign_test", headers=role_headers("viewer"))
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["data"]["techniques"][0], "T1059")
+        missing = self.client.get("/api/v1/campaigns/missing", headers=role_headers("viewer"))
+        self.assertEqual(missing.status_code, 404)
 
     def test_analyst_promotes_a_draft_idempotently(self) -> None:
         first = self.client.post(
@@ -115,6 +149,7 @@ class DetectionApiTests(unittest.TestCase):
         client = build_client()
         self.assertEqual(client.get("/api/v1/findings").status_code, 200)
         self.assertEqual(client.get("/api/v1/case-drafts").status_code, 200)
+        self.assertEqual(client.get("/api/v1/campaigns").status_code, 200)
 
 
 if __name__ == "__main__":

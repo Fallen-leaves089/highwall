@@ -23,7 +23,7 @@ npm run dev
 ```
 
 The development server listens on `http://127.0.0.1:5180` and proxies `/api` to
-`http://127.0.0.1:18093`. Point it at another backend with `WORKBENCH_API_URL`.
+`http://127.0.0.1:14093`. Point it at another backend with `WORKBENCH_API_URL`.
 
 ## Build
 

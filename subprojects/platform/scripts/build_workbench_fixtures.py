@@ -1474,7 +1474,7 @@ HEALTH_TEMPLATES: list[dict[str, Any]] = [
         "backlog": 0,
         "backlog_state": "ok",
         "message": "The workbench console API is serving the read-only investigation surface.",
-        "config_summary": {"listen": "127.0.0.1:18093", "mode": "demo", "auth": "demo-role-switch"},
+        "config_summary": {"listen": "127.0.0.1:14093", "mode": "demo", "auth": "demo-role-switch"},
     },
 ]
 

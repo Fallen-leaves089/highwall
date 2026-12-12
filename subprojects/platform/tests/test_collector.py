@@ -9,7 +9,9 @@ from pathlib import Path
 
 from highwall_platform.bus import EventBusError, PublishResult
 from highwall_platform.collector import CollectorConfig, CollectorServer
+from highwall_platform.connector_health import ConnectorHealth, health_key, utc_now
 from highwall_platform.event import build_event
+from highwall_platform.state import SQLiteStateStore
 from highwall_platform.store import EventStore
 
 TOKEN = "collector-token-1234567890"
@@ -73,6 +75,55 @@ class CollectorTests(unittest.TestCase):
         status, payload = self._request("GET", "/healthz")
         self.assertEqual(status, 200)
         self.assertEqual(payload["count"], 0)
+
+    def test_health_reports_connector_state(self) -> None:
+        source = Path(self.temp.name) / "idp.jsonl"
+        source.write_text('{"source_event_id":"one"}\n', encoding="utf-8")
+        dead_letter = Path(self.temp.name) / "idp.dlq"
+        source_info = source.stat()
+        size = source_info.st_size
+        health = ConnectorHealth(
+            source_type="idp",
+            tenant_id="tenant_demo",
+            source_id="idp-main",
+            source_path=str(source.resolve()),
+            dead_letter_path=str(dead_letter.resolve()),
+        ).record_success(
+            timestamp=utc_now(),
+            cursor_identity=f"{source_info.st_dev}:{source_info.st_ino}",
+            cursor_offset=size,
+            source_size_bytes=size,
+            records=1,
+            accepted=1,
+            duplicates=0,
+            schema_errors=0,
+            json_errors=0,
+            event_timestamp="",
+            event_identity=f"{source_info.st_dev}:{source_info.st_ino}",
+        )
+        state_path = Path(self.temp.name) / "connector-state.sqlite3"
+        with SQLiteStateStore(state_path) as state:
+            state.set(
+                health_key(
+                    source_type="idp",
+                    tenant_id="tenant_demo",
+                    source_id="idp-main",
+                    source_path=str(source.resolve()),
+                ),
+                health.to_state_value(),
+            )
+        self.server.connector_state_store = SQLiteStateStore(state_path, read_only=True)
+        self.addCleanup(self.server.connector_state_store.close)
+
+        status, payload = self._request("GET", "/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["connectors"]["status"], "healthy")
+        self.assertEqual(payload["connectors"]["connectors"][0]["source_accepted_total"], 1)
+
+        source.unlink()
+        status, payload = self._request("GET", "/healthz")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["connectors"]["status"], "broken")
 
     def test_accepts_and_deduplicates_event(self) -> None:
         body = json.dumps({"events": [_event()]}, separators=(",", ":")).encode()

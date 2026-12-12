@@ -1,6 +1,6 @@
 # HighWall APT 平台数据源清单
 
-- 状态：M2.3 canonical 适配层已实现；厂商连接器、游标和真实凭据仍未实现。
+- 状态：M2.3 canonical 适配层、M2.4 JSONL connector、M2.5 source health、M2.6 多源运行监管和 M2.7 受限 HTTP pull 已实现；厂商专用分页映射、真实凭据和 HA 调度仍未实现。
 - 目的：定义 APT Platform v1 的数据源范围、优先级、归一化要求、健康检查和接入验收。
 - 原则：完整平台不等于所有传感器自研；可以自建 HighWall Edge，同时通过受控连接器集成 EDR、IdP、网络、邮件和云审计。
 
@@ -391,6 +391,28 @@ P2 数据源接入前必须更新数据分类、检测覆盖和隐私评审。
 - 连接器不得执行用户提交的脚本、模板或 shell。
 - 连接器升级包含 schema 兼容检查和回放验证。
 
+M2.6 使用 `highwall.connector-manifest.v1` 严格 JSON 清单。清单只允许声明数据源类型、
+租户、源 ID、文件路径、游标和批次参数，不接受 shell、脚本、模板、凭据或任意 HTTP 请求。
+相对路径以清单目录为基准；重复源目标和未知字段在启动前 fail closed。
+
+`run-connectors` 顺序执行多个连接器，单源失败不会阻断后续源。每个失败源按自身
+`poll_interval_seconds` 独立指数退避，最大 300 秒；成功后重置。一次性运行输出每个源的
+执行状态、健康状态、接受数、重复数、DLQ 数和错误码，便于 CI 或值班巡检。
+
+M2.7 `pull-http` 面向由厂商适配层托管的标准化 GET 端点。端点必须显式加入主机白名单；
+非回环连接必须使用 HTTPS，不跟随重定向，响应大小、连接超时、单轮页数和记录数都有上限。
+认证仅接受环境变量中的 Bearer token 引用。响应 checkpoint 只能在事件和 DLQ 都成功写入后
+推进，因此网络失败或本地写入失败不会跳过证据。
+
+标准响应：
+
+```json
+{"records": [], "checkpoint": "opaque", "has_more": false}
+```
+
+429/5xx 会被标记为可重试并返回 `Retry-After` 提示；401/403、schema、TLS、重定向和超限
+响应 fail closed。通用 HTTP connector 不做厂商字段猜测，厂商 payload 必须先映射为该契约。
+
 ## 7. 数据质量与健康指标
 
 每个数据源至少暴露：
@@ -405,6 +427,18 @@ P2 数据源接入前必须更新数据分类、检测覆盖和隐私评审。
 - `source_backlog_bytes`
 - `connector_credential_expiry_timestamp`
 
+当前 canonical JSONL connector 已持久化以下字段，可通过
+`highwall-platform source-status --json` 或采集器 `/healthz` 的 `connectors` 节点读取：
+
+- 最后尝试时间和最后成功时间。
+- 文件 identity、游标 offset、源文件大小和 backlog 字节数。
+- 源文件最后修改时间和 `source_lag_seconds`；连接器自身轮询延迟另见
+  `connector_poll_lag_seconds`。
+- 已接收、已接受、重复、schema 错误、JSON 错误和 DLQ 拒绝总数。
+- 当前批次的重复和拒绝数，以及连续失败次数和最后错误码。
+
+凭据过期时间只有在接入带凭据的厂商连接器后才会产生；当前文件 connector 不伪造该指标。
+
 数据源健康状态：
 
 | 状态 | 条件 | 行为 |
@@ -414,6 +448,11 @@ P2 数据源接入前必须更新数据分类、检测覆盖和隐私评审。
 | `stale` | 超过 SLO 没有新事件 | 高优先级数据源告警 |
 | `broken` | 凭据、网络或 schema 失败 | 停止推进水位，启用最后成功游标 |
 | `disabled` | 管理员显式停用 | 覆盖矩阵自动标记数据缺口 |
+
+`source-status` 使用 `broken > stale > running > degraded > healthy > disabled` 的聚合优先级，并支持
+`--fail-on-unhealthy` 作为监控任务退出码。文件源缺失、路径不可读、游标损坏、事件库或
+DLQ 写失败会进入 `broken`；未读尾部和单批 schema 错误进入 `degraded`；超过
+`--stale-after` 源文件没有新写入进入 `stale`。这些状态来自持久化运行事实，不从演示数据推断。
 
 ## 8. 去重、回放和保留
 

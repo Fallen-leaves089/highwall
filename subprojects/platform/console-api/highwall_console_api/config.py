@@ -50,7 +50,7 @@ class Settings:
 
     mode: str = MODE_DEMO
     host: str = "127.0.0.1"
-    port: int = 18093
+    port: int = 14093
     fixture_dir: Path = field(default_factory=Path)
     replay_enabled: bool = False
     console_dist: Path | None = None
@@ -87,7 +87,7 @@ class Settings:
             raise SettingsError("WORKBENCH_MODE must be 'demo' or 'live'")
 
         host = (env.get("WORKBENCH_API_LISTEN") or "127.0.0.1").strip()
-        port_text = (env.get("WORKBENCH_API_PORT") or "18093").strip()
+        port_text = (env.get("WORKBENCH_API_PORT") or "14093").strip()
         try:
             port = int(port_text)
         except ValueError as exc:

@@ -10,7 +10,7 @@
 
 param(
     [string]$BindAddress = '127.0.0.1',
-    [int]$Port = 18093,
+    [int]$Port = 14093,
     [switch]$SkipBuild
 )
 

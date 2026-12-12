@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from typing import Iterable
 
+from .campaign import Campaign
 from .detection import CaseDraft, DetectionFinding, DetectionRun
 from .jsonutil import JsonValidationError, loads_strict
 
@@ -84,6 +85,24 @@ class DetectionStore:
                     updated_at TEXT NOT NULL
                 )
                 """
+            )
+            self._connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS campaigns (
+                    campaign_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    first_seen TEXT NOT NULL,
+                    last_seen TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS campaigns_tenant_idx "
+                "ON campaigns(tenant_id, status, first_seen, campaign_id)"
             )
         except sqlite3.Error as exc:
             raise DetectionStoreError("cannot initialize detection store") from exc
@@ -187,6 +206,49 @@ class DetectionStore:
         self.put_many(run.findings)
         self.put_case_drafts(run.case_drafts)
 
+    def put_campaigns(self, campaigns: Iterable[Campaign]) -> int:
+        materialized = list(campaigns)
+        if not materialized:
+            return 0
+        try:
+            with self._lock:
+                self._connection.execute("BEGIN IMMEDIATE")
+                try:
+                    for campaign in materialized:
+                        self._connection.execute(
+                            """
+                            INSERT INTO campaigns(
+                                campaign_id, tenant_id, severity, status,
+                                first_seen, last_seen, payload, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(campaign_id) DO UPDATE SET
+                                tenant_id = excluded.tenant_id,
+                                severity = excluded.severity,
+                                status = excluded.status,
+                                first_seen = excluded.first_seen,
+                                last_seen = excluded.last_seen,
+                                payload = excluded.payload,
+                                updated_at = excluded.updated_at
+                            """,
+                            (
+                                campaign.campaign_id,
+                                campaign.tenant_id,
+                                campaign.severity,
+                                campaign.status,
+                                campaign.first_seen,
+                                campaign.last_seen,
+                                _json_string(campaign.to_mapping()),
+                                campaign.created_at,
+                            ),
+                        )
+                    self._connection.execute("COMMIT")
+                except Exception:
+                    self._connection.execute("ROLLBACK")
+                    raise
+        except sqlite3.Error as exc:
+            raise DetectionStoreError("campaign write failed") from exc
+        return len(materialized)
+
     def get_checkpoint(self, *, tenant_id: str) -> tuple[str, str] | None:
         _validate_tenant(tenant_id)
         try:
@@ -285,15 +347,55 @@ class DetectionStore:
         except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
             raise DetectionStoreError("case draft read failed") from exc
 
+    def list_campaigns(
+        self,
+        *,
+        tenant_id: str,
+        status: str = "",
+        limit: int = 500,
+    ) -> list[Campaign]:
+        _validate_tenant(tenant_id)
+        clauses = ["tenant_id = ?"]
+        parameters: list[object] = [tenant_id]
+        if status:
+            clauses.append("status = ?")
+            parameters.append(status)
+        parameters.append(max(1, min(limit, 5000)))
+        try:
+            with self._lock:
+                rows = self._connection.execute(
+                    "SELECT payload FROM campaigns WHERE "
+                    + " AND ".join(clauses)
+                    + " ORDER BY first_seen DESC, campaign_id DESC LIMIT ?",
+                    parameters,
+                ).fetchall()
+            return [_campaign_from_payload(str(row["payload"])) for row in rows]
+        except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
+            raise DetectionStoreError("campaign read failed") from exc
+
+    def get_campaign(self, campaign_id: str, *, tenant_id: str) -> Campaign | None:
+        _validate_tenant(tenant_id)
+        try:
+            with self._lock:
+                row = self._connection.execute(
+                    "SELECT payload FROM campaigns WHERE tenant_id = ? AND campaign_id = ?",
+                    (tenant_id, campaign_id),
+                ).fetchone()
+            return None if row is None else _campaign_from_payload(str(row["payload"]))
+        except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
+            raise DetectionStoreError("campaign read failed") from exc
+
     def health(self) -> dict[str, object]:
         try:
             with self._lock:
                 findings = int(self._connection.execute("SELECT COUNT(*) FROM findings").fetchone()[0])
                 drafts = int(self._connection.execute("SELECT COUNT(*) FROM case_drafts").fetchone()[0])
+                campaigns = int(self._connection.execute("SELECT COUNT(*) FROM campaigns").fetchone()[0])
             return {
                 "status": "ok",
                 "findings": findings,
                 "case_drafts": drafts,
+                "campaigns": campaigns,
                 "backend": "sqlite",
             }
         except sqlite3.Error as exc:
@@ -382,6 +484,30 @@ def _case_draft_from_payload(payload: str) -> CaseDraft:
         window_start=str(value["window_start"]),
         window_end=str(value["window_end"]),
         status=str(value.get("status", "draft")),
+        created_at=str(value["created_at"]),
+    )
+
+
+def _campaign_from_payload(payload: str) -> Campaign:
+    value = loads_strict(payload)
+    if not isinstance(value, dict):
+        raise DetectionStoreError("stored campaign is not an object")
+    return Campaign(
+        campaign_id=str(value["campaign_id"]),
+        tenant_id=str(value["tenant_id"]),
+        name=str(value["name"]),
+        summary=str(value["summary"]),
+        severity=str(value["severity"]),
+        finding_ids=tuple(str(item) for item in value["finding_ids"]),
+        entity_ids=tuple(str(item) for item in value["entity_ids"]),
+        techniques=tuple(str(item) for item in value["techniques"]),
+        tactics=tuple(str(item) for item in value["tactics"]),
+        data_sources=tuple(str(item) for item in value["data_sources"]),
+        evidence_event_ids=tuple(str(item) for item in value["evidence_event_ids"]),
+        first_seen=str(value["first_seen"]),
+        last_seen=str(value["last_seen"]),
+        confidence=float(value["confidence"]),
+        status=str(value.get("status", "open")),
         created_at=str(value["created_at"]),
     )
 

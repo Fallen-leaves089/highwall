@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-PORT="${1:-18093}"
+PORT="${1:-14093}"
 
 PIDS="$(lsof -ti tcp:"$PORT" 2>/dev/null || true)"
 if [ -z "$PIDS" ]; then

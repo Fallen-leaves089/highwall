@@ -25,6 +25,7 @@ describe('Case owner filter', () => {
     renderWithProviders(<CasesPage />, '/cases');
 
     const select = (await screen.findByTestId('case-owner-select')) as HTMLSelectElement;
+    await screen.findByRole('option', { name: 'analyst-l2' });
     expect(select.tagName).toBe('SELECT');
 
     await screen.findByRole('option', { name: 'analyst-l1' });
@@ -72,6 +73,7 @@ describe('Case owner filter', () => {
     );
 
     const select = await screen.findByTestId('case-owner-select');
+    await screen.findByRole('option', { name: 'analyst-l2' });
     await userEvent.selectOptions(select, 'me');
 
     await waitFor(() => {

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const API_URL = process.env.WORKBENCH_API_URL ?? 'http://127.0.0.1:18093';
+const API_URL = process.env.WORKBENCH_API_URL ?? 'http://127.0.0.1:14093';
 const CONSOLE_URL = process.env.WORKBENCH_CONSOLE_URL ?? 'http://127.0.0.1:5180';
 
 export default defineConfig({
@@ -21,7 +21,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'python -m highwall_console_api --host 127.0.0.1 --port 18093',
+      command: 'python -m highwall_console_api --host 127.0.0.1 --port 14093',
       cwd: '../console-api',
       url: `${API_URL}/api/v1/health`,
       env: { WORKBENCH_RESPONSE_EXECUTOR: 'simulated' },

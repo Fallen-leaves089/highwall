@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-const API_TARGET = process.env.WORKBENCH_API_URL ?? 'http://127.0.0.1:18093';
+const API_TARGET = process.env.WORKBENCH_API_URL ?? 'http://127.0.0.1:14093';
 
 export default defineConfig({
   plugins: [react()],

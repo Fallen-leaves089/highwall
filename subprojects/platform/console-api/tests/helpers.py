@@ -24,7 +24,7 @@ def build_settings(**overrides: Any) -> Settings:
     values: dict[str, Any] = {
         "mode": "demo",
         "host": "127.0.0.1",
-        "port": 18093,
+        "port": 14093,
         "fixture_dir": FIXTURE_DIR,
         "replay_enabled": False,
         "console_dist": None,

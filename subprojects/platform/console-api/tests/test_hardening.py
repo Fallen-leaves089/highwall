@@ -69,7 +69,7 @@ class LiveModeTests(unittest.TestCase):
                 Settings(
                     mode="live",
                     host="127.0.0.1",
-                    port=18093,
+                    port=14093,
                     fixture_dir=FIXTURE_DIR,
                     replay_enabled=False,
                     console_dist=None,
@@ -297,7 +297,7 @@ class LiveAuditTests(unittest.TestCase):
                 Settings(
                     mode="live",
                     host="127.0.0.1",
-                    port=18093,
+                    port=14093,
                     fixture_dir=FIXTURE_DIR,
                     replay_enabled=False,
                     console_dist=None,

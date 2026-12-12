@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,6 +18,10 @@ from highwall_platform.event import build_event
 from highwall_platform.store import EventStore
 
 TOKEN = "collector-token-1234567890"
+
+
+def _now_timestamp():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def _audit_record():
@@ -285,6 +290,160 @@ class CliTests(unittest.TestCase):
         event = json.loads(output_path.read_text(encoding="utf-8").splitlines()[0])
         self.assertEqual(event["source_type"], "idp")
         self.assertEqual(event["entities"]["user"], "user-1")
+
+    def test_connect_source_once_ingests_and_advances_cursor(self) -> None:
+        input_path = self.directory / "idp-connect.jsonl"
+        input_path.write_text(
+            json.dumps(
+                {
+                    "source_event_id": "idp-connect-1",
+                    "observed_at": _now_timestamp(),
+                    "event_type": "authentication",
+                    "result": "failed",
+                    "subject_id": "user-connect",
+                    "source_ip": "203.0.113.11",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        database = self.directory / "connect-events.sqlite3"
+        state_database = self.directory / "connect-state.sqlite3"
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            status = main(
+                [
+                    "connect-source",
+                    "--source-type",
+                    "idp",
+                    "--input",
+                    str(input_path),
+                    "--tenant-id",
+                    "tenant_demo",
+                    "--source-id",
+                    "idp-main",
+                    "--database",
+                    str(database),
+                    "--state-database",
+                    str(state_database),
+                    "--start-at",
+                    "beginning",
+                    "--once",
+                ]
+            )
+        self.assertEqual(status, 0)
+        self.assertIn('"accepted":1', stdout.getvalue())
+        with EventStore(database) as store:
+            self.assertEqual(store.count(), 1)
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            status = main(
+                [
+                    "source-status",
+                    "--state-database",
+                    str(state_database),
+                    "--json",
+                    "--summary-only",
+                ]
+            )
+        self.assertEqual(status, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["status"], "healthy")
+        self.assertEqual(payload["connectors"][0]["source_accepted_total"], 1)
+        self.assertNotIn("source_path", payload["connectors"][0])
+
+        input_path.unlink()
+        with redirect_stdout(io.StringIO()):
+            status = main(
+                [
+                    "source-status",
+                    "--state-database",
+                    str(state_database),
+                    "--fail-on-unhealthy",
+                ]
+            )
+        self.assertEqual(status, 1)
+
+    def test_run_connectors_once_uses_manifest(self) -> None:
+        source = self.directory / "idp-runtime.jsonl"
+        source.write_text(
+            json.dumps(
+                {
+                    "source_event_id": "idp-runtime-1",
+                    "observed_at": _now_timestamp(),
+                    "event_type": "authentication",
+                    "result": "failed",
+                    "subject_id": "user-runtime",
+                    "source_ip": "203.0.113.12",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        manifest = self.directory / "connectors.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "schema_version": "highwall.connector-manifest.v1",
+                    "connectors": [
+                        {
+                            "connector_id": "idp-runtime",
+                            "source_type": "idp",
+                            "tenant_id": "tenant_demo",
+                            "source_id": "idp-runtime",
+                            "input": source.name,
+                            "start_at": "beginning",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        database = self.directory / "runtime-events.sqlite3"
+        state_database = self.directory / "runtime-state.sqlite3"
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            status = main(
+                [
+                    "run-connectors",
+                    "--manifest",
+                    str(manifest),
+                    "--database",
+                    str(database),
+                    "--state-database",
+                    str(state_database),
+                    "--once",
+                    "--json",
+                    "--fail-on-degraded",
+                    "--summary-only",
+                ]
+            )
+        self.assertEqual(status, 0)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["status"], "healthy")
+        self.assertEqual(payload["connectors"][0]["accepted"], 1)
+        self.assertNotIn("health", payload["connectors"][0])
+        with EventStore(database) as store:
+            self.assertEqual(store.count(), 1)
+
+        source.unlink()
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            status = main(
+                [
+                    "run-connectors",
+                    "--manifest",
+                    str(manifest),
+                    "--database",
+                    str(database),
+                    "--state-database",
+                    str(state_database),
+                    "--once",
+                    "--json",
+                ]
+            )
+        self.assertEqual(status, 1)
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "broken")
 
 
 if __name__ == "__main__":

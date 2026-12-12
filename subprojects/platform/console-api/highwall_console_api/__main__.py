@@ -3,7 +3,7 @@
 Usage::
 
     python -m highwall_console_api
-    python -m highwall_console_api --port 18093
+    python -m highwall_console_api --port 14093
 """
 
 from __future__ import annotations

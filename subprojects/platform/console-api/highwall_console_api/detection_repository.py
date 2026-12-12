@@ -1,4 +1,4 @@
-"""Read-only adapters for platform detection findings and case drafts."""
+"""Read-only adapters for platform findings, case drafts and campaigns."""
 
 from __future__ import annotations
 
@@ -39,6 +39,18 @@ class DetectionRepository(Protocol):
     def get_case_draft(self, draft_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
         ...
 
+    def list_campaigns(
+        self,
+        *,
+        tenant_ids: tuple[str, ...],
+        status: str = "",
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        ...
+
+    def get_campaign(self, campaign_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
+        ...
+
     def close(self) -> None:
         ...
 
@@ -56,6 +68,13 @@ class NullDetectionRepository:
 
     def get_case_draft(self, draft_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
         del draft_id, tenant_ids
+        return None
+
+    def list_campaigns(self, **_: object) -> list[dict[str, Any]]:
+        return []
+
+    def get_campaign(self, campaign_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
+        del campaign_id, tenant_ids
         return None
 
     def close(self) -> None:
@@ -139,6 +158,41 @@ class SQLiteDetectionRepository:
                     return item.to_mapping()
         except Exception as exc:
             raise DetectionRepositoryError("Detection case draft could not be read.") from exc
+        return None
+
+    def list_campaigns(
+        self,
+        *,
+        tenant_ids: tuple[str, ...],
+        status: str = "",
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        campaigns: dict[str, dict[str, Any]] = {}
+        try:
+            for tenant_id in tenant_ids:
+                for item in self._store.list_campaigns(
+                    tenant_id=tenant_id,
+                    status=status,
+                    limit=limit,
+                ):
+                    campaigns[item.campaign_id] = item.to_mapping()
+        except Exception as exc:
+            raise DetectionRepositoryError("Detection campaigns could not be read.") from exc
+        ordered = sorted(
+            campaigns.values(),
+            key=lambda item: (str(item.get("last_seen", "")), str(item.get("campaign_id", ""))),
+            reverse=True,
+        )
+        return ordered[:limit]
+
+    def get_campaign(self, campaign_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
+        try:
+            for tenant_id in tenant_ids:
+                item = self._store.get_campaign(campaign_id, tenant_id=tenant_id)
+                if item is not None:
+                    return item.to_mapping()
+        except Exception as exc:
+            raise DetectionRepositoryError("Detection campaign could not be read.") from exc
         return None
 
     def close(self) -> None:
