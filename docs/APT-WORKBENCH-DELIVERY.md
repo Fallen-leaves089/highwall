@@ -39,6 +39,8 @@
   响应预算、checkpoint、分页和 429/5xx 可重试语义。
 - `campaign.py`：跨天 Finding 关联、共享实体约束、阶段间隔限制、稳定 Campaign ID、
   ATT&CK/证据聚合；DetectionStore 持久化，Console API 提供租户隔离只读接口。
+- `campaign_investigation.py`：把 Campaign Finding、实体快照、一跳关系图、共享实体
+  Campaign 和证据事件组合为有界只读调查载荷。
 - 响应执行：批准计划通过显式确认进入持久化 `queued` 状态，再调用白名单适配器；执行 ID
   由租户、审批和计划哈希确定性生成，重试复用同一幂等键。
 - `plans.py`：响应计划与回放计划的确定性 `sha256:` 摘要，服务端重算后再比较。
@@ -143,6 +145,7 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 37 | 长时间运行时缺少单实例保护、持久退避、运行中断识别和 DLQ 幂等 | 新增 SQLite worker lease；连续失败数跨重启恢复；运行开始/结束和超时中断可观测；禁用源进入健康状态；DLQ 使用稳定 ID 去重；多源启动确定性错峰；`--summary-only` 移除完整路径健康对象 |
 | 38 | 没有安全的通用 HTTP API 拉取路径 | 新增 `pull-http`：主机白名单、非回环 HTTPS、禁止重定向和内嵌凭据、TLS 默认校验、响应大小/超时/页数预算、环境变量 Bearer token、checkpoint、幂等 DLQ 和 429/5xx 可重试语义；新增 10 条 HTTP 契约测试 |
 | 39 | Finding 只做 24 小时案件草案，无法形成跨天/跨周战役 | 新增 M3.1 `CampaignCorrelator`：默认 7 天窗口、72 小时阶段间隔、至少两个不同规则且共享实体；Campaign 持久化到 detection SQLite，`detect`/watch 自动重算；新增 `campaign`、`campaigns` CLI 与 `/api/v1/campaigns` 只读接口；新增 6 条 campaign 平台用例和 1 条 Console API 租户隔离用例 |
+| 40 | Campaign 列表无法直接支撑实体关联调查 | 新增 `/api/v1/campaigns/{id}/investigation`：按 ID 读取 Finding，使用现有实体仓库组装实体快照和一跳图，列出共享实体 Campaign；图节点硬上限 201、每实体邻居上限 50；新增 1 条 Console API 图调查用例 |
 
 ## 3. 已知限制
 
@@ -175,6 +178,8 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
   目标，防止白名单主机解析漂移。厂商专用字段映射、OAuth 刷新和 API 限流配额仍未实现。
 - M3.1 Campaign 仍是基于 Finding、实体和有限时间间隔的关联快照，不包含人工确认、
   战役合并/拆分、跨组织归因、长期状态机或情报驱动评分；前端只提供了需求文档，尚未实施。
+- M3.2 调查图是单次查询的有界快照，不提供图数据库多跳寻路、时间切片、实体合并或
+  写回；图节点超过上限时按实体 ID 稳定截断，前端必须显示截断状态。
 - 演示模式单租户；多租户范围校验已实现，但只有 live 模式才有多租户身份来源。
 
 ## 4. 验证命令与结果
@@ -182,10 +187,10 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 ```powershell
 # 后端
 cd subprojects/platform/console-api
-python -m unittest discover -s tests -v      # 210 passed, 6 skipped
+python -m unittest discover -s tests -v      # 211 passed, 6 skipped
 $env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
 python -m unittest tests.test_atomic_audit_postgres -v  # 6 passed against PostgreSQL
-# Full suite with that DSN and the console bundle built: 216 tests run
+# Full suite with that DSN and the console bundle built: 217 tests run
 python -m ruff check highwall_console_api tests   # All checks passed
 python -m mypy highwall_console_api                 # Success: 32 source files
 

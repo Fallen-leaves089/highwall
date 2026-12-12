@@ -39,6 +39,14 @@ class DetectionRepository(Protocol):
     def get_case_draft(self, draft_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
         ...
 
+    def get_findings(
+        self,
+        finding_ids: tuple[str, ...],
+        *,
+        tenant_ids: tuple[str, ...],
+    ) -> list[dict[str, Any]]:
+        ...
+
     def list_campaigns(
         self,
         *,
@@ -69,6 +77,15 @@ class NullDetectionRepository:
     def get_case_draft(self, draft_id: str, *, tenant_ids: tuple[str, ...]) -> dict[str, Any] | None:
         del draft_id, tenant_ids
         return None
+
+    def get_findings(
+        self,
+        finding_ids: tuple[str, ...],
+        *,
+        tenant_ids: tuple[str, ...],
+    ) -> list[dict[str, Any]]:
+        del finding_ids, tenant_ids
+        return []
 
     def list_campaigns(self, **_: object) -> list[dict[str, Any]]:
         return []
@@ -159,6 +176,28 @@ class SQLiteDetectionRepository:
         except Exception as exc:
             raise DetectionRepositoryError("Detection case draft could not be read.") from exc
         return None
+
+    def get_findings(
+        self,
+        finding_ids: tuple[str, ...],
+        *,
+        tenant_ids: tuple[str, ...],
+    ) -> list[dict[str, Any]]:
+        findings: dict[str, dict[str, Any]] = {}
+        try:
+            for tenant_id in tenant_ids:
+                for item in self._store.get_findings(
+                    finding_ids,
+                    tenant_id=tenant_id,
+                    limit=500,
+                ):
+                    findings[item.finding_id] = item.to_mapping()
+        except Exception as exc:
+            raise DetectionRepositoryError("Detection findings could not be read.") from exc
+        return sorted(
+            findings.values(),
+            key=lambda item: (str(item.get("window_start", "")), str(item.get("finding_id", ""))),
+        )
 
     def list_campaigns(
         self,

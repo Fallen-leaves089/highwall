@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 
 from ..audit import AuditIntent, AuditLog
 from ..auth import ROLE_ANALYST, Principal, require_role
+from ..campaign_investigation import build_campaign_investigation
 from ..deps import get_audit, get_detection_repository, get_principal, get_repository, get_request_id
 from ..detection_repository import DetectionRepository
 from ..errors import NotFound, ValidationFailed
@@ -87,6 +88,29 @@ def get_campaign(
     if campaign is None:
         raise NotFound("The requested campaign does not exist.")
     return envelope(campaign, request_id)
+
+
+@router.get("/campaigns/{campaign_id}/investigation")
+def get_campaign_investigation(
+    campaign_id: str,
+    request_id: str = Depends(get_request_id),
+    detection: DetectionRepository = Depends(get_detection_repository),
+    repository: WorkbenchRepository = Depends(get_repository),
+    principal: Principal = Depends(get_principal),
+    neighbors_per_entity: int = Query(default=25, ge=1, le=50),
+) -> dict[str, object]:
+    """Return the read-only investigation graph for one campaign."""
+
+    data = build_campaign_investigation(
+        campaign_id,
+        detection=detection,
+        repository=repository,
+        tenant_ids=principal.tenants,
+        neighbors_per_entity=neighbors_per_entity,
+    )
+    if data is None:
+        raise NotFound("The requested campaign does not exist.")
+    return envelope(data, request_id)
 
 
 @router.post("/case-drafts/{draft_id}/promote")

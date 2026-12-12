@@ -21,6 +21,7 @@
 - M2.6 connector runtime：严格 JSON 清单、多源顺序监管、独立失败隔离和指数退避。
 - M2.7 bounded HTTP pull：主机白名单、TLS、凭据环境变量、响应预算、checkpoint 和分页。
 - M3.1 campaign correlation：跨天实体关联、ATT&CK 技术聚合、稳定 Campaign 与只读 API。
+- M3.2 campaign investigation：Finding、实体属性、一跳关系图、共享实体战役和证据摘要。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
 当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，
@@ -275,6 +276,10 @@ Console API 提供租户隔离的只读接口：
 
 - `GET /api/v1/campaigns`
 - `GET /api/v1/campaigns/{campaign_id}`
+- `GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25`
+
+调查接口返回 Campaign、按时间排序的 Finding、实体快照、最多 201 个图节点、去重关系和共享
+实体战役。图节点和邻居数有硬上限，原始日志正文不会进入响应。
 
 前端实施要求见
 [`../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](../../docs/APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)。

@@ -347,6 +347,43 @@ class DetectionStore:
         except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
             raise DetectionStoreError("case draft read failed") from exc
 
+    def get_finding(self, finding_id: str, *, tenant_id: str) -> DetectionFinding | None:
+        _validate_tenant(tenant_id)
+        try:
+            with self._lock:
+                row = self._connection.execute(
+                    "SELECT payload FROM findings WHERE tenant_id = ? AND finding_id = ?",
+                    (tenant_id, finding_id),
+                ).fetchone()
+            return None if row is None else _finding_from_payload(str(row["payload"]))
+        except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
+            raise DetectionStoreError("finding read failed") from exc
+
+    def get_findings(
+        self,
+        finding_ids: Iterable[str],
+        *,
+        tenant_id: str,
+        limit: int = 500,
+    ) -> list[DetectionFinding]:
+        _validate_tenant(tenant_id)
+        ids = tuple(dict.fromkeys(finding_ids))
+        if not ids:
+            return []
+        if len(ids) > max(1, min(limit, 5000)):
+            raise DetectionStoreError("finding ID request exceeds limit")
+        placeholders = ",".join("?" for _ in ids)
+        try:
+            with self._lock:
+                rows = self._connection.execute(
+                    f"SELECT payload FROM findings WHERE tenant_id = ? AND finding_id IN ({placeholders})",
+                    (tenant_id, *ids),
+                ).fetchall()
+            findings = [_finding_from_payload(str(row["payload"])) for row in rows]
+            return sorted(findings, key=lambda item: (item.window_start, item.finding_id))
+        except (sqlite3.Error, JsonValidationError, KeyError, TypeError, ValueError) as exc:
+            raise DetectionStoreError("finding batch read failed") from exc
+
     def list_campaigns(
         self,
         *,

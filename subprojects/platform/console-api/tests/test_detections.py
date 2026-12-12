@@ -20,6 +20,7 @@ class FakeDetectionRepository:
                 "rule_id": "HW-APT-T1595-001",
                 "priority": "P0",
                 "window_start": "2026-12-10T10:00:00.000Z",
+                "event_ids": ["event_test"],
             }
         ]
         self.drafts = [
@@ -41,16 +42,29 @@ class FakeDetectionRepository:
             {
                 "campaign_id": "campaign_test",
                 "tenant_id": "tenant-demo",
-                "name": "Long-running campaign involving asset-web",
+                "name": "Long-running campaign involving asset-web-public",
                 "summary": "3 findings across 3 rules and 3 ATT&CK techniques.",
                 "severity": "critical",
-                "finding_ids": ["finding_a", "finding_b", "finding_c"],
-                "entity_ids": ["asset-web"],
+                "finding_ids": ["finding_test", "finding_b", "finding_c"],
+                "entity_ids": ["asset-web-public"],
                 "techniques": ["T1059", "T1071.001", "T1595"],
                 "first_seen": "2026-12-01T10:00:00.000Z",
                 "last_seen": "2026-12-10T10:05:00.000Z",
                 "status": "open",
-            }
+            },
+            {
+                "campaign_id": "campaign_related",
+                "tenant_id": "tenant-demo",
+                "name": "Follow-on campaign",
+                "summary": "Related campaign",
+                "severity": "high",
+                "finding_ids": ["finding_d", "finding_e"],
+                "entity_ids": ["asset-web-public"],
+                "techniques": ["T1071.001"],
+                "first_seen": "2026-12-05T10:00:00.000Z",
+                "last_seen": "2026-12-11T10:05:00.000Z",
+                "status": "open",
+            },
         ]
 
     def list_findings(self, *, tenant_ids, status="", rule_id="", limit=100):
@@ -65,6 +79,11 @@ class FakeDetectionRepository:
         if "tenant-demo" not in tenant_ids:
             return None
         return next((item for item in self.drafts if item["case_draft_id"] == draft_id), None)
+
+    def get_findings(self, finding_ids, *, tenant_ids):
+        if "tenant-demo" not in tenant_ids:
+            return []
+        return [item for item in self.findings if item["finding_id"] in finding_ids]
 
     def list_campaigns(self, *, tenant_ids, status="", limit=100):
         del status, limit
@@ -104,6 +123,23 @@ class DetectionApiTests(unittest.TestCase):
         self.assertEqual(detail.json()["data"]["techniques"][0], "T1059")
         missing = self.client.get("/api/v1/campaigns/missing", headers=role_headers("viewer"))
         self.assertEqual(missing.status_code, 404)
+
+    def test_campaign_investigation_builds_entity_graph(self) -> None:
+        response = self.client.get(
+            "/api/v1/campaigns/campaign_test/investigation",
+            params={"neighbors_per_entity": 10},
+            headers=role_headers("viewer"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()["data"]
+        self.assertEqual(data["campaign"]["campaign_id"], "campaign_test")
+        self.assertEqual(data["summary"]["finding_count"], 1)
+        self.assertEqual(data["summary"]["entity_count"], 1)
+        self.assertEqual(data["summary"]["related_campaign_count"], 1)
+        self.assertIn(
+            "asset-web-public",
+            [node["entity_id"] for node in data["graph"]["nodes"]],
+        )
 
     def test_analyst_promotes_a_draft_idempotently(self) -> None:
         first = self.client.post(

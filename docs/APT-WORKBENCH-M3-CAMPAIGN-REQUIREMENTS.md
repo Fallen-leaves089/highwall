@@ -9,6 +9,7 @@
 ```http
 GET /api/v1/campaigns?status=open&limit=100
 GET /api/v1/campaigns/{campaign_id}
+GET /api/v1/campaigns/{campaign_id}/investigation?neighbors_per_entity=25
 ```
 
 列表响应中的 campaign 字段：
@@ -35,6 +36,15 @@ GET /api/v1/campaigns/{campaign_id}
 ```
 
 所有请求沿用当前 Workbench 会话、RBAC 和租户范围。前端不得直连 detection SQLite。
+
+调查接口在 Campaign 基础字段之外返回：
+
+- `findings`：按时间排序的 Finding。
+- `entities`：Campaign 实体的属性与别名快照。
+- `missing_entity_ids`：已无实体记录引用的 ID，必须显示为“实体上下文缺失”。
+- `graph.nodes` 和 `graph.edges`：最多 201 个节点的一跳关系图。
+- `related_campaigns`：与当前 Campaign 共享实体的其他 Campaign。
+- `evidence_event_ids` 与 `summary`：证据事件计数和调查上下文统计。
 
 ## 2. Detections 页面结构
 
@@ -74,6 +84,8 @@ GET /api/v1/campaigns/{campaign_id}
 - 实体列表：用户、资产、设备、网络对象，点击可打开现有实体抽屉。
 - 数据源和证据事件 ID；不显示原始日志正文。
 - 关联 Finding 列表，可以从 Finding 打开已有详情。
+- 一跳关系图：节点按实体类型区分，边显示 relation、direction、confidence 和 last_seen。
+- 共享实体 Campaign 列表；点击只能导航到已有 Campaign，不自动合并。
 - 关联 Case Draft 若存在，可从 Finding ID 推导跳转；不得自动创建或批准案件。
 
 详情中不得提供“合并战役”“修改严重度”“关闭”或“自动响应”按钮。这些动作需要独立治理与审计。
@@ -109,6 +121,8 @@ GET /api/v1/campaigns/{campaign_id}
 8. 中英文切换后状态、严重度、表头和空状态完整翻译。
 9. 320 px、768 px、1440 px 无横向溢出。
 10. API 返回未知 technique/tactic 时保留原始 ID，不静默丢弃。
+11. `missing_entity_ids` 非空时显示上下文缺口，不能静默隐藏。
+12. 关系图达到节点/邻居上限时显示明确的“结果已截断”提示。
 
 ## 8. 非目标
 
