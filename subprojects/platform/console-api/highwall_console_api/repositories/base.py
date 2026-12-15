@@ -145,6 +145,15 @@ class WorkbenchRepository(Protocol):
     def get_approval(self, approval_id: str, *, tenant_ids: tuple[str, ...] = ()) -> ApprovalRecord | None:
         ...
 
+    def create_approval(
+        self,
+        approval: ApprovalRecord,
+        *,
+        tenant_ids: tuple[str, ...] = (),
+        audit_factory: Callable[[ApprovalRecord], AuditIntent] | None = None,
+    ) -> tuple[ApprovalRecord, bool]:
+        """Create a pending response plan idempotently."""
+
     def decide_approval(
         self,
         approval_id: str,

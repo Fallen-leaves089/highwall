@@ -235,6 +235,7 @@ def _build_campaign(findings: Sequence[DetectionFinding]) -> Campaign:
     primary_entity = entity_ids[0] if entity_ids else "shared entity"
     rule_ids = sorted({finding.rule_id for finding in ordered})
     confidence = round(sum(finding.confidence for finding in ordered) / len(ordered), 4)
+    created_at = min(finding.created_at for finding in ordered)
     return Campaign(
         campaign_id=campaign_id,
         tenant_id=tenant_id,
@@ -253,7 +254,8 @@ def _build_campaign(findings: Sequence[DetectionFinding]) -> Campaign:
         first_seen=first_seen,
         last_seen=last_seen,
         confidence=confidence,
-        created_at=min(finding.created_at for finding in ordered),
+        created_at=created_at,
+        updated_at=created_at,
     )
 
 

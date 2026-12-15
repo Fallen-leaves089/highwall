@@ -366,6 +366,32 @@ class ApprovalDecisionRequest(BaseModel):
     plan_sha256: str = Field(default="", max_length=128)
 
 
+class ResponsePlanRequest(BaseModel):
+    """Create or preview one typed response plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: str = Field(default="tenant-demo", min_length=1, max_length=128)
+    action_type: str = Field(
+        min_length=3,
+        max_length=64,
+        pattern=r"^[a-z][a-z0-9_]{2,63}$",
+    )
+    target_ids: list[str] = Field(min_length=1, max_length=32)
+    target_values: list[str] = Field(default_factory=list, max_length=32)
+    reason: str = Field(min_length=1, max_length=2000)
+    ttl_seconds: int = Field(ge=60, le=2_592_000)
+    impact_scope: list[str] = Field(default_factory=list, max_length=32)
+    irreversible_risks: list[str] = Field(default_factory=list, max_length=16)
+
+    @field_validator("target_ids", "target_values", "impact_scope", "irreversible_risks")
+    @classmethod
+    def _bounded_items(cls, value: list[str]) -> list[str]:
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 512 for item in value):
+            raise ValueError("list items must be non-empty strings up to 512 characters")
+        return [item.strip() for item in value]
+
+
 class ResponseExecutionRequest(BaseModel):
     """Explicitly confirmed request to execute one approved response plan."""
 

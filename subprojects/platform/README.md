@@ -30,6 +30,7 @@
 - M3.8 campaign comparison：共享实体/技术/时间相似度与只读合并建议。
 - M3.9 campaign lifecycle：版本化状态机、append-only transition ledger 和人工推进。
 - M4.1 response policy：固定动作目录、目标/TTL/风险约束和审批执行前策略校验。
+- M4.2 response plans：服务端预览、严格校验、幂等创建待审批计划与创建审计。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
 当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，

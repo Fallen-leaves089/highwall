@@ -9,6 +9,8 @@
 ```http
 GET /api/v1/action-catalog
 GET /api/v1/approvals/{approval_id}/policy
+POST /api/v1/approvals/plans/preview
+POST /api/v1/approvals
 ```
 
 动作目录响应：
@@ -51,6 +53,24 @@ GET /api/v1/approvals/{approval_id}/policy
 违规项包含稳定 `code`、`field`、`message`。审批或执行发现违规时，服务端返回
 `response_policy_violation`，审批拒绝仍写审计。
 
+计划预览和创建请求：
+
+```json
+{
+  "tenant_id": "tenant-demo",
+  "action_type": "quarantine_endpoint",
+  "target_ids": ["device-lt-4412"],
+  "target_values": ["device-lt-4412"],
+  "reason": "Contain suspicious device",
+  "ttl_seconds": 3600,
+  "impact_scope": ["Device is isolated"],
+  "irreversible_risks": []
+}
+```
+
+预览不持久化。创建使用当前请求 ID 作为幂等键，服务端重新计算风险、时间、策略和
+`plan_sha256`。重复提交同一请求返回 `created=false`；同一幂等键换成不同计划返回 409。
+
 ## 2. 必须新增的界面
 
 ### Action Catalog
@@ -85,6 +105,20 @@ GET /api/v1/approvals/{approval_id}/policy
 - 计划哈希、过期时间和 R3 不可逆确认要求。
 - 策略失效时禁用 Execute，不得只依赖服务端 409 兜底。
 
+### Response plan builder
+
+Approvals 页面增加 `New response plan` 抽屉，只允许 analyst 及以上角色进入：
+
+1. 从 Action Catalog 选择 action，自动显示风险、目标类型、TTL 上限、可逆性和角色要求。
+2. 选择或输入稳定目标 ID；多目标必须保持明确列表，不使用自由文本拼接。
+3. 填写原因、TTL、影响范围和不可逆风险。
+4. 点击 `Preview` 调用 `/approvals/plans/preview`，显示候选计划和服务端策略报告。
+5. 只有预览有效时启用 `Submit for approval`；提交调用 `POST /approvals`。
+6. 提交成功后进入生成的 pending 审批详情，显示最终计划哈希，不得使用预览时的临时时间。
+7. 网络重试使用同一请求 ID；页面不得自行生成新的幂等键导致重复计划。
+
+计划创建后在前端只读。当前后端不提供修改已有计划；需要修改时必须新建计划，旧计划保留。
+
 ## 3. 状态与权限
 
 - viewer 可以读取动作目录和策略。
@@ -96,7 +130,7 @@ GET /api/v1/approvals/{approval_id}/policy
 
 ## 4. 规划边界
 
-本轮前端规划只需覆盖动作目录和策略校验。以下能力后端尚未实现，不能提前做成可用按钮：
+本轮前端规划覆盖动作目录、策略校验和计划创建。以下能力后端尚未实现，不能提前做成可用按钮：
 
 - 双人审批。
 - break-glass 审批。
@@ -118,3 +152,8 @@ GET /api/v1/approvals/{approval_id}/policy
 8. 未知 action type 显示 `unknown_action`，不得静默丢弃。
 9. 中英文覆盖动作标题、风险、可逆性和全部 violation code。
 10. 320 px、768 px、1440 px 无文本截断、遮挡或横向页面溢出。
+11. Action 切换后自动更新目标类型和 TTL 上限，不允许提交超过目录限制的值。
+12. 不可逆动作未填写 irreversible risk 时 Submit 禁用。
+13. Preview 有效后 Submit 返回 pending approval，并跳转到最终计划哈希详情。
+14. 同一次提交因网络重试两次，只创建一个 pending approval。
+15. 同一请求 ID 提交不同 target/TTL/reason 返回 409，页面要求重新创建草稿。

@@ -380,6 +380,21 @@ class LiveWorkbenchRepository:
             raise self._control_failure()
         return self._control_store.get_approval(approval_id, tenant_ids=tenant_ids)
 
+    def create_approval(
+        self,
+        approval: ApprovalRecord,
+        *,
+        tenant_ids: tuple[str, ...] = (),
+        audit_factory: Callable[[ApprovalRecord], AuditIntent] | None = None,
+    ) -> tuple[ApprovalRecord, bool]:
+        if self._control_store is None:
+            raise self._control_failure()
+        return self._control_store.create_approval(
+            approval,
+            tenant_ids=tenant_ids,
+            audit_factory=audit_factory,
+        )
+
     def decide_approval(
         self,
         approval_id: str,

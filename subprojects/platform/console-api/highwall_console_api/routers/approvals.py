@@ -6,24 +6,105 @@ from fastapi import APIRouter, Depends, Query
 
 from ..action_catalog import validate_approval_policy
 from ..audit import AuditIntent, AuditLog
-from ..auth import Principal
+from ..auth import ROLE_ANALYST, Principal, require_role
 from ..config import Settings
 from ..deps import get_audit, get_principal, get_repository, get_request_id, get_response_executor, get_settings
-from ..errors import ApiError, NotFound, ValidationFailed
+from ..errors import ApiError, Conflict, NotFound, ValidationFailed
 from ..models import (
     ApprovalDecisionRequest,
     ApprovalRecord,
     ApprovalStatus,
     ResponseExecutionRecord,
     ResponseExecutionRequest,
+    ResponsePlanRequest,
     utc_now,
 )
 from ..pagination import resolve_page
 from ..repositories.base import WorkbenchRepository
 from ..responses import envelope, list_envelope
-from ..services import ApprovalService, ResponseExecutionService, ResponseExecutor, execution_status_for
+from ..services import (
+    ApprovalService,
+    ResponseExecutionService,
+    ResponseExecutor,
+    ResponsePlanService,
+    execution_status_for,
+)
 
 router = APIRouter(tags=["approvals"])
+
+
+@router.post("/approvals/plans/preview")
+def preview_response_plan(
+    payload: ResponsePlanRequest,
+    request_id: str = Depends(get_request_id),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, object]:
+    """Validate and preview a typed response plan without persisting it."""
+
+    require_role(principal, ROLE_ANALYST)
+    data = ResponsePlanService().preview(payload, principal, request_id)
+    return envelope(data, request_id)
+
+
+@router.post("/approvals")
+def create_response_plan(
+    payload: ResponsePlanRequest,
+    request_id: str = Depends(get_request_id),
+    repository: WorkbenchRepository = Depends(get_repository),
+    audit: AuditLog = Depends(get_audit),
+    principal: Principal = Depends(get_principal),
+    executor: ResponseExecutor | None = Depends(get_response_executor),
+) -> dict[str, object]:
+    """Create one immutable pending response plan idempotently."""
+
+    require_role(principal, ROLE_ANALYST)
+    service = ResponsePlanService()
+    proposed = service.prepare(payload, principal, request_id)
+
+    def audit_intent(approval: ApprovalRecord) -> AuditIntent:
+        return AuditIntent(
+            request_id=request_id,
+            actor=principal.subject,
+            role=principal.role,
+            action="approval.created",
+            scope="approval",
+            object_id=approval.approval_id,
+            old_summary="",
+            new_summary=(
+                f"action={approval.action_type} risk={approval.risk_level.value} "
+                f"targets={len(approval.target_ids)} expires={approval.expires_at}"
+            )[:500],
+        )
+
+    if bool(getattr(repository, "supports_atomic_audit", False)):
+        stored, created = repository.create_approval(
+            proposed,
+            tenant_ids=principal.tenants,
+            audit_factory=audit_intent,
+        )
+    else:
+        audit.ensure_available()
+        stored, created = repository.create_approval(
+            proposed,
+            tenant_ids=principal.tenants,
+        )
+        if created:
+            audit.record_intent(audit_intent(stored))
+    if not created and not service.matches_request(stored, payload, principal):
+        raise Conflict(
+            "The idempotency key was already used for a different response plan.",
+            code="idempotency_key_reused",
+        )
+    return envelope(
+        {
+            "approval": _approval_payload(
+                stored,
+                executor_enabled=executor is not None,
+            ),
+            "created": created,
+        },
+        request_id,
+    )
 
 
 @router.get("/approvals")

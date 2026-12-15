@@ -131,6 +131,8 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 | `POST` | `/api/v1/replays/preview` | read-only replay dry run |
 | `POST` | `/api/v1/replays` | real replay, disabled by default, responder and above |
 | `GET` | `/api/v1/approvals` | response plan approval queue |
+| `POST` | `/api/v1/approvals` | idempotently create a pending typed response plan |
+| `POST` | `/api/v1/approvals/plans/preview` | preview and policy-check a response plan |
 | `GET` | `/api/v1/action-catalog` | typed response action catalog |
 | `GET` | `/api/v1/approvals/{approval_id}` | one response plan with impact and risks |
 | `GET` | `/api/v1/approvals/{approval_id}/policy` | response plan policy validation |

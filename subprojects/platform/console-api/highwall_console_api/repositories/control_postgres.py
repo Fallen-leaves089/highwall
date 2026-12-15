@@ -330,6 +330,67 @@ class PostgresWorkbenchControlStore:
         except Exception as exc:
             raise ControlStoreError("approval read failed") from exc
 
+    def create_approval(
+        self,
+        approval: ApprovalRecord,
+        *,
+        tenant_ids: tuple[str, ...] = (),
+        audit_factory: Callable[[ApprovalRecord], AuditIntent] | None = None,
+    ) -> tuple[ApprovalRecord, bool]:
+        if tenant_ids and approval.tenant_id not in tenant_ids:
+            raise NotFound("The response plan tenant is outside the caller scope.")
+        try:
+            with self._lock, self._connection.transaction():
+                with self._lock_cursor() as cursor:
+                    cursor.execute(
+                        """
+                        INSERT INTO workbench_approvals(
+                            tenant_id, approval_id, action_type, risk_level,
+                            target_ids, target_values, reason, requested_by,
+                            plan_sha256, status, created_at, expires_at,
+                            decided_at, decided_by, decision_comment,
+                            execution_status, impact_scope, irreversible_risks
+                        ) VALUES (
+                            %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb
+                        )
+                        ON CONFLICT (tenant_id, approval_id) DO NOTHING
+                        """,
+                        (
+                            approval.tenant_id,
+                            approval.approval_id,
+                            approval.action_type,
+                            approval.risk_level.value,
+                            self._jsonb(approval.target_ids),
+                            self._jsonb(approval.target_values),
+                            approval.reason,
+                            approval.requested_by,
+                            approval.plan_sha256,
+                            approval.status.value,
+                            approval.created_at,
+                            approval.expires_at,
+                            approval.decided_at,
+                            approval.decided_by,
+                            approval.decision_comment,
+                            approval.execution_status.value,
+                            self._jsonb(approval.impact_scope),
+                            self._jsonb(approval.irreversible_risks),
+                        ),
+                    )
+                    created = cursor.rowcount == 1
+                    cursor.execute(
+                        "SELECT * FROM workbench_approvals WHERE tenant_id = %s AND approval_id = %s",
+                        (approval.tenant_id, approval.approval_id),
+                    )
+                    stored = _approval_from_row(cursor.fetchone())
+                    if created and audit_factory is not None:
+                        insert_audit_entry(cursor, build_audit_entry(audit_factory(stored)))
+                    return stored, created
+        except (NotFound, AuditStoreError):
+            raise
+        except Exception as exc:
+            raise ControlStoreError("approval creation failed") from exc
+
     def decide_approval(
         self,
         approval_id: str,

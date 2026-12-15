@@ -83,6 +83,72 @@ class ActionCatalogTests(unittest.TestCase):
         self.assertEqual(audit[0]["action"], "approval.refused")
         self.assertIn("response_policy_violation", audit[0]["new_summary"])
 
+    def test_plan_preview_and_idempotent_creation(self) -> None:
+        body = {
+            "tenant_id": "tenant-demo",
+            "action_type": "quarantine_endpoint",
+            "target_ids": ["device-lt-4412"],
+            "target_values": ["device-lt-4412"],
+            "reason": "Contain suspicious device",
+            "ttl_seconds": 3600,
+            "impact_scope": ["Device is isolated"],
+            "irreversible_risks": [],
+        }
+        preview = self.client.post(
+            "/api/v1/approvals/plans/preview",
+            json=body,
+            headers=role_headers("analyst"),
+        )
+        self.assertEqual(preview.status_code, 200, preview.text)
+        self.assertTrue(preview.json()["data"]["valid"])
+        self.assertTrue(preview.json()["data"]["final_plan_requires_submission"])
+
+        headers = {**role_headers("analyst"), "x-request-id": "req_plan_create_001"}
+        first = self.client.post("/api/v1/approvals", json=body, headers=headers)
+        self.assertEqual(first.status_code, 200, first.text)
+        first_data = first.json()["data"]
+        self.assertTrue(first_data["created"])
+        self.assertEqual(first_data["approval"]["status"], "pending")
+        self.assertTrue(first_data["approval"]["plan_sha256"].startswith("sha256:"))
+
+        second = self.client.post("/api/v1/approvals", json=body, headers=headers)
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertFalse(second.json()["data"]["created"])
+        self.assertEqual(
+            second.json()["data"]["approval"]["approval_id"],
+            first_data["approval"]["approval_id"],
+        )
+
+        changed = self.client.post(
+            "/api/v1/approvals",
+            json={**body, "ttl_seconds": 7200},
+            headers=headers,
+        )
+        self.assertEqual(changed.status_code, 409)
+        self.assertEqual(changed.json()["error"]["code"], "idempotency_key_reused")
+
+        audit = self.client.get(
+            "/api/v1/audit",
+            params={"scope": "approval", "object_id": first_data["approval"]["approval_id"]},
+            headers=role_headers("admin"),
+        ).json()["data"]
+        self.assertEqual([item["action"] for item in audit], ["approval.created"])
+
+    def test_invalid_plan_cannot_be_submitted(self) -> None:
+        response = self.client.post(
+            "/api/v1/approvals",
+            json={
+                "action_type": "rotate_service_credential",
+                "target_ids": ["user-service-acct"],
+                "reason": "Rotate credential",
+                "ttl_seconds": 3600,
+                "irreversible_risks": [],
+            },
+            headers={**role_headers("analyst"), "x-request-id": "req_invalid_plan_001"},
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "response_policy_violation")
+
 
 if __name__ == "__main__":
     unittest.main()

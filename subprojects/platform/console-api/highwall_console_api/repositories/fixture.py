@@ -387,6 +387,23 @@ class FixtureWorkbenchRepository:
             return None
         return approval
 
+    def create_approval(
+        self,
+        approval: ApprovalRecord,
+        *,
+        tenant_ids: tuple[str, ...] = (),
+        audit_factory: Callable[[ApprovalRecord], AuditIntent] | None = None,
+    ) -> tuple[ApprovalRecord, bool]:
+        del audit_factory
+        if tenant_ids and approval.tenant_id not in tenant_ids:
+            raise NotFound("The response plan tenant is outside the caller scope.")
+        with self._lock:
+            existing = self._approvals.get(approval.approval_id)
+            if existing is not None:
+                return existing, False
+            self._approvals[approval.approval_id] = approval
+            return approval, True
+
     def decide_approval(
         self,
         approval_id: str,
