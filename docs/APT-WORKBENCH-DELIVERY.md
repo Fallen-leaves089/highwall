@@ -153,6 +153,7 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 45 | Campaign 调查没有资产漏洞上下文 | 新增 `VulnerabilityStore` 和 `vulnerability-import`：按租户/资产保存 CVE、CVSS、状态、exploit/patch 标记；新增 `/campaigns/{id}/vulnerabilities`，只匹配 Campaign 的 asset/device 实体并按资产分组；新增 3 条平台漏洞用例、1 条 API 用例和配置用例 |
 | 46 | 分析师无法判断两个 Campaign 是否应合并 | 新增 `/campaigns/{id}/compare/{other}`：计算实体/技术 Jaccard、时间相似度与稳定合并分，返回共享/独有上下文和 `likely_merge|related|unrelated` 只读建议；新增 1 条比较用例 |
 | 47 | Campaign 只能静态 open/closed，无法安全推进调查生命周期 | 新增版本化状态机、PATCH 状态接口和 append-only transition ledger；业务状态/版本/ledger 在同一 SQLite 事务提交；冲突 409、非法转换 422；检测器重算保留人工状态；新增平台事务/冲突用例和 Console API 权限/版本用例 |
+| 48 | 响应动作有执行白名单，但没有统一目录和审批前策略校验 | 新增 `highwall.response-action-catalog.v1`、`/action-catalog`、`/approvals/{id}/policy`；校验 action、目标类型、最大目标数、最低风险、TTL、不可逆风险；审批和执行均 fail closed，违规审批写 `approval.refused`；新增 3 条目录/策略/审计用例 |
 
 ## 3. 已知限制
 
@@ -199,6 +200,9 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
   Campaign 合并写操作。
 - M3.9 生命周期审计保存在 detection SQLite 的 campaign ledger，不是中央 WORM 审计；
   跨节点事务、Campaign/Case 双向状态同步和通知工作流仍未实现。
+- M4.1 只实现固定动作目录和计划校验；双人审批、break-glass、自动回滚、计划创建和真实
+  厂商响应适配器仍未实现。前端规划要求见
+  [`APT-WORKBENCH-M4-RESPONSE-REQUIREMENTS.md`](APT-WORKBENCH-M4-RESPONSE-REQUIREMENTS.md)。
 - 演示模式单租户；多租户范围校验已实现，但只有 live 模式才有多租户身份来源。
 
 ## 4. 验证命令与结果
@@ -206,12 +210,12 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 ```powershell
 # 后端
 cd subprojects/platform/console-api
-python -m unittest discover -s tests -v      # 223 passed, 6 skipped
+python -m unittest discover -s tests -v      # 226 passed, 6 skipped
 $env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
 python -m unittest tests.test_atomic_audit_postgres -v  # 6 passed against PostgreSQL
-# Full suite with that DSN and the console bundle built: 229 tests run
+# Full suite with that DSN and the console bundle built: 232 tests run
 python -m ruff check highwall_console_api tests   # All checks passed
-python -m mypy highwall_console_api                 # Success: 37 source files
+python -m mypy highwall_console_api                 # Success: 39 source files
 
 # 演示数据一致性
 cd subprojects/platform
@@ -252,3 +256,4 @@ pwsh subprojects/platform/scripts/start_workbench_demo.ps1
 - [`APT-M1-SERVICE-BOUNDARIES.md`](APT-M1-SERVICE-BOUNDARIES.md)
 - [`APT-WORKBENCH-SOURCE-HEALTH-REQUIREMENTS.md`](APT-WORKBENCH-SOURCE-HEALTH-REQUIREMENTS.md)
 - [`APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md`](APT-WORKBENCH-M3-CAMPAIGN-REQUIREMENTS.md)
+- [`APT-WORKBENCH-M4-RESPONSE-REQUIREMENTS.md`](APT-WORKBENCH-M4-RESPONSE-REQUIREMENTS.md)

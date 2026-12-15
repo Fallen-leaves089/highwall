@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
@@ -61,7 +62,10 @@ def build_execution_client(
         if item.approval_id != APPROVED_PLAN:
             approvals.append(item)
             continue
-        updates: dict[str, object] = {"expires_at": "2099-12-31T00:00:00.000Z"}
+        policy_expiry = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(
+            timespec="milliseconds"
+        ).replace("+00:00", "Z")
+        updates: dict[str, object] = {"expires_at": policy_expiry}
         if risk_level is not None:
             updates["risk_level"] = risk_level
         extended = item.model_copy(update=updates)

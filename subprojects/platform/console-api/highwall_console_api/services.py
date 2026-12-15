@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Protocol
 
+from .action_catalog import validate_approval_policy
 from .audit import AuditIntent, AuditLog
 from .auth import ROLE_ADMIN, ROLE_RESPONDER, Principal, require_role
 from .config import Limits
@@ -442,6 +443,20 @@ class ApprovalService:
                 "A decision comment is required and is written to the audit trail.",
                 fields={"comment": "required"},
             )
+        if decision == "approve":
+            approval = self._repository.get_approval(approval_id, tenant_ids=tenant_ids)
+            if approval is not None and approval.expires_at > utc_now():
+                policy = validate_approval_policy(approval)
+                if not policy["valid"]:
+                    codes = ",".join(
+                        str(item.get("code", "policy_violation"))
+                        for item in policy["violations"]
+                    )
+                    raise ValidationFailed(
+                        "The response plan violates the action policy.",
+                        code="response_policy_violation",
+                        fields={"violations": codes},
+                    )
         updated, previous, outcome = self._repository.decide_approval(
             approval_id,
             decision=decision,
@@ -549,6 +564,18 @@ class ResponseExecutionService:
                     "An R3 action requires explicit irreversible-risk acknowledgement.",
                     fields={"acknowledge_irreversible": "must be true"},
                 )
+
+        policy = validate_approval_policy(approval)
+        if not policy["valid"]:
+            codes = ",".join(
+                str(item.get("code", "policy_violation"))
+                for item in policy["violations"]
+            )
+            raise Conflict(
+                "The approved response plan violates the action policy.",
+                code="response_policy_violation",
+                fields={"violations": codes},
+            )
 
         atomic_audit = bool(getattr(self._repository, "supports_atomic_audit", False))
 

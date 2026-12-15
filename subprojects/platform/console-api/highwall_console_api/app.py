@@ -29,6 +29,7 @@ from .redaction import redact_text
 from .repositories.fixture import FixtureWorkbenchRepository
 from .repositories.live import LiveWorkbenchRepository
 from .responses import envelope
+from .routers import actions as actions_router
 from .routers import approvals as approvals_router
 from .routers import audit as audit_router
 from .routers import cases as cases_router
@@ -310,6 +311,7 @@ def create_app(settings: Settings | None = None, repository: object | None = Non
     app.include_router(session_router.router, prefix="/api/v1")
     app.include_router(health_router.router, prefix="/api/v1")
     app.include_router(cases_router.router, prefix="/api/v1")
+    app.include_router(actions_router.router, prefix="/api/v1")
     app.include_router(detections_router.router, prefix="/api/v1")
     app.include_router(entities_router.router, prefix="/api/v1")
     app.include_router(hunt_router.router, prefix="/api/v1")

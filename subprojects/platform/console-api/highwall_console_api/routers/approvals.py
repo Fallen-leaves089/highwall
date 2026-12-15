@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 
+from ..action_catalog import validate_approval_policy
 from ..audit import AuditIntent, AuditLog
 from ..auth import Principal
 from ..config import Settings
@@ -15,6 +16,7 @@ from ..models import (
     ApprovalStatus,
     ResponseExecutionRecord,
     ResponseExecutionRequest,
+    utc_now,
 )
 from ..pagination import resolve_page
 from ..repositories.base import WorkbenchRepository
@@ -91,6 +93,32 @@ def decide_approval(
     existing = repository.get_approval(approval_id, tenant_ids=principal.tenants)
     if existing is None:
         raise NotFound("The requested response plan does not exist.")
+    if payload.decision == "approve" and existing.expires_at > utc_now():
+        policy = validate_approval_policy(existing)
+        if not policy["valid"]:
+            codes = ",".join(
+                str(item.get("code", "policy_violation"))
+                for item in policy["violations"]
+            )
+            audit.ensure_available()
+            audit.record_intent(
+                AuditIntent(
+                    request_id=request_id,
+                    actor=principal.subject,
+                    role=principal.role,
+                    action="approval.refused",
+                    scope="approval",
+                    object_id=approval_id,
+                    old_summary=f"status={existing.status.value}",
+                    new_summary=f"response_policy_violation violations={codes}"[:500],
+                    result="denied",
+                )
+            )
+            raise ValidationFailed(
+                "The response plan violates the action policy.",
+                code="response_policy_violation",
+                fields={"violations": codes},
+            )
 
     service = ApprovalService(repository)
 
