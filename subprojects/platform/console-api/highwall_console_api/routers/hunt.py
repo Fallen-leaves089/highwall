@@ -8,12 +8,20 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends
 
 from ..audit import AuditIntent, AuditLog
+from ..audited_writes import AuditedWrites
 from ..auth import ROLE_ANALYST, ROLE_RESPONDER, Principal, require_role
-from ..config import Settings
-from ..deps import get_audit, get_principal, get_replay_service, get_repository, get_request_id, get_settings
+from ..deps import (
+    get_audit,
+    get_audited_writes,
+    get_hunt_service,
+    get_principal,
+    get_replay_service,
+    get_repository,
+    get_request_id,
+)
 from ..errors import ApiError, ValidationFailed
 from ..models import ExportRequest, QueryRequest, ReplayRequest, SavedQuery, SavedQueryRequest
-from ..repositories.base import WorkbenchRepository
+from ..repositories.base import SavedQueryRepository
 from ..responses import envelope, list_envelope
 from ..services import HuntService, ReplayService
 
@@ -24,13 +32,12 @@ router = APIRouter(tags=["hunt"])
 def run_query(
     payload: QueryRequest,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
-    settings: Settings = Depends(get_settings),
     principal: Principal = Depends(get_principal),
+    service: HuntService = Depends(get_hunt_service),
 ) -> dict[str, object]:
     """Run a bounded structured hunt. Raw SQL is never accepted."""
 
-    outcome = HuntService(repository, settings.limits).run(payload, principal)
+    outcome = service.run(payload, principal)
     data = {
         "events": [event.model_dump(mode="json") for event in outcome.events],
         "summary": {
@@ -51,10 +58,9 @@ def run_query(
 def export_query(
     payload: ExportRequest,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
-    settings: Settings = Depends(get_settings),
     audit: AuditLog = Depends(get_audit),
     principal: Principal = Depends(get_principal),
+    service: HuntService = Depends(get_hunt_service),
 ) -> dict[str, object]:
     """Export a bounded result set as controlled JSONL. The export is audited."""
 
@@ -72,7 +78,7 @@ def export_query(
         limit=payload.max_rows,
         confirm_wide_window=payload.confirm_wide_window,
     )
-    outcome = HuntService(repository, settings.limits).run(request, principal)
+    outcome = service.run(request, principal)
     rows = [event.model_dump(mode="json") for event in outcome.events]
     content = "\n".join(json.dumps(row, ensure_ascii=False, sort_keys=True) for row in rows)
     if content:
@@ -99,7 +105,7 @@ def export_query(
 @router.get("/queries")
 def list_queries(
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: SavedQueryRepository = Depends(get_repository),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
     """Return the saved hunt queries of the caller's tenant scope."""
@@ -113,8 +119,8 @@ def list_queries(
 def save_query(
     payload: SavedQueryRequest,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
-    audit: AuditLog = Depends(get_audit),
+    repository: SavedQueryRepository = Depends(get_repository),
+    audited_writes: AuditedWrites = Depends(get_audited_writes),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
     """Save a named hunt query. Requires the analyst role and is audited."""
@@ -134,23 +140,17 @@ def save_query(
             new_summary=f"name={query.name}",
         )
 
-    if bool(getattr(repository, "supports_atomic_audit", False)):
-        query = repository.save_query(
+    query = audited_writes.run(
+        write=lambda audit_factory: repository.save_query(
             name=payload.name.strip(),
             parameters=parameters,
             actor=principal.subject,
             tenant_id=principal.tenants[0] if principal.tenants else "",
-            audit_factory=audit_intent,
-        )
-    else:
-        audit.ensure_available()
-        query = repository.save_query(
-            name=payload.name.strip(),
-            parameters=parameters,
-            actor=principal.subject,
-            tenant_id=principal.tenants[0] if principal.tenants else "",
-        )
-        audit.record_intent(audit_intent(query))
+            audit_factory=audit_factory,
+        ),
+        audit_factory=audit_intent,
+        success_intents=lambda saved: (audit_intent(saved),),
+    )
     return envelope(query.model_dump(mode="json"), request_id)
 
 

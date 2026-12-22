@@ -9,7 +9,7 @@ from highwall_platform.intel_store import IntelStoreError, normalize_indicator  
 
 from .detection_repository import DetectionRepository
 from .intel_repository import IntelRepository
-from .repositories.base import WorkbenchRepository
+from .repositories.base import InvestigationRepository
 
 _SEVERITY_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 
@@ -19,7 +19,7 @@ def build_campaign_intel_context(
     *,
     detection: DetectionRepository,
     intel: IntelRepository,
-    repository: WorkbenchRepository,
+    repository: InvestigationRepository,
     tenant_ids: tuple[str, ...],
 ) -> dict[str, Any] | None:
     campaign = detection.get_campaign(campaign_id, tenant_ids=tenant_ids)

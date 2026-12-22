@@ -93,6 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       formatTimestamp,
       canEditCases: rank >= ROLE_RANK.analyst,
       canDecideApprovals: rank >= ROLE_RANK.responder,
+      canCreatePlans: rank >= ROLE_RANK.analyst,
       canExport: rank >= ROLE_RANK.analyst,
       canReadAudit: rank >= ROLE_RANK.admin,
       session,

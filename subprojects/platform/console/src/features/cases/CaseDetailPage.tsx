@@ -6,14 +6,23 @@ import { fetchCase, fetchTimeline, updateCase } from '../../api/workbench';
 import { ApiError } from '../../api/client';
 import { CaseStatusBadge, DecisionBadge, SeverityBadge } from '../../components/Badges';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { EntityChip } from '../../components/EntityChip';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateBlocks';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useSession } from '../../state/useSession';
 import { EntityDrawer } from '../entities/EntityDrawer';
-import type { CaseStatus } from '../../api/types';
+import type { CaseStatus, CaseUpdateBody, TimelineEventType } from '../../api/types';
 
 const STATUS_OPTIONS: CaseStatus[] = ['open', 'triage', 'contained', 'closed', 'false_positive'];
-const EVENT_TYPES = ['detection', 'identity', 'network', 'endpoint', 'response', 'access', 'policy'];
+const EVENT_TYPES: TimelineEventType[] = [
+  'detection',
+  'identity',
+  'network',
+  'endpoint',
+  'response',
+  'access',
+  'policy',
+];
 const SOURCE_TYPES = [
   'highwall.edge',
   'highwall.collector',
@@ -60,8 +69,7 @@ export function CaseDetailPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: (payload: { status?: string; owner?: string; version?: number }) =>
-      updateCase(caseId, payload),
+    mutationFn: (payload: CaseUpdateBody) => updateCase(caseId, payload),
     onSuccess: async () => {
       setEditing(false);
       setConfirmOpen(false);
@@ -92,7 +100,7 @@ export function CaseDetailPage() {
     if (!record) {
       return;
     }
-    const payload: { status?: string; owner?: string; version?: number } = { version: record.version };
+    const payload: CaseUpdateBody = { version: record.version };
     if (draftStatus && draftStatus !== record.status) {
       payload.status = draftStatus;
     }
@@ -352,15 +360,12 @@ export function CaseDetailPage() {
                       {event.entity_ids.length > 0 ? (
                         <div className="timeline__entities">
                           {event.entity_ids.map((id) => (
-                            <button
+                            <EntityChip
                               key={id}
-                              type="button"
-                              className="chip-button"
-                              onClick={() => setEntityId(id)}
-                              data-testid="timeline-entity"
-                            >
-                              {id}
-                            </button>
+                              entityId={id}
+                              onSelect={setEntityId}
+                              testId="timeline-entity"
+                            />
                           ))}
                         </div>
                       ) : null}

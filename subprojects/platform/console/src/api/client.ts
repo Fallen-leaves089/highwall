@@ -129,8 +129,12 @@ export async function getEnvelope<T>(path: string): Promise<Envelope<T>> {
   return requestEnvelope<T>(path, { method: 'GET' });
 }
 
-export async function postEnvelope<T>(path: string, body: unknown): Promise<Envelope<T>> {
-  return requestEnvelope<T>(path, { method: 'POST', body: JSON.stringify(body) });
+export async function postEnvelope<T>(
+  path: string,
+  body: unknown,
+  headers?: HeadersInit,
+): Promise<Envelope<T>> {
+  return requestEnvelope<T>(path, { method: 'POST', body: JSON.stringify(body), headers });
 }
 
 export async function patchEnvelope<T>(path: string, body: unknown): Promise<Envelope<T>> {

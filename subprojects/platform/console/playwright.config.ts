@@ -1,7 +1,18 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const API_URL = process.env.WORKBENCH_API_URL ?? 'http://127.0.0.1:14093';
-const CONSOLE_URL = process.env.WORKBENCH_CONSOLE_URL ?? 'http://127.0.0.1:5180';
+/**
+ * The end to end run owns its backend and its console server.
+ *
+ * The ports are deliberately different from the demo instance (14093 / 5180)
+ * and `reuseExistingServer` stays false. Reusing a running instance makes the
+ * result depend on the environment: a demo instance has no simulated response
+ * executor and may serve an outdated bundle, so the same command can fail or
+ * mislead depending on what happened to be listening.
+ */
+const API_PORT = Number(process.env.WORKBENCH_E2E_API_PORT ?? 14094);
+const CONSOLE_PORT = Number(process.env.WORKBENCH_E2E_CONSOLE_PORT ?? 5181);
+const API_URL = `http://127.0.0.1:${API_PORT}`;
+const CONSOLE_URL = `http://127.0.0.1:${CONSOLE_PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
@@ -21,19 +32,24 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'python -m highwall_console_api --host 127.0.0.1 --port 14093',
+      command: `python -m highwall_console_api --host 127.0.0.1 --port ${API_PORT}`,
       cwd: '../console-api',
       url: `${API_URL}/api/v1/health`,
-      env: { WORKBENCH_RESPONSE_EXECUTOR: 'simulated' },
-      reuseExistingServer: true,
+      env: {
+        WORKBENCH_MODE: 'demo',
+        WORKBENCH_RESPONSE_EXECUTOR: 'simulated',
+        WORKBENCH_API_PORT: String(API_PORT),
+      },
+      reuseExistingServer: false,
       timeout: 120_000,
       stdout: 'ignore',
       stderr: 'pipe',
     },
     {
-      command: 'npm run preview -- --port 5180 --strictPort',
+      command: `npm run preview -- --port ${CONSOLE_PORT} --strictPort`,
+      env: { WORKBENCH_API_URL: API_URL },
       url: CONSOLE_URL,
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: 180_000,
       stdout: 'ignore',
       stderr: 'pipe',

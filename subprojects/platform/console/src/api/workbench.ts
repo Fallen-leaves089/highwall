@@ -7,11 +7,15 @@ import {
   postEnvelope,
 } from './client';
 import type {
+  ActionCatalog,
+  ApprovalDecisionBody,
+  ApprovalPolicy,
   ApprovalRecord,
   AuditEntry,
   CaseRecord,
   CaseDraft,
   CasePromotion,
+  CaseUpdateBody,
   DetectionFinding,
   EntityRecord,
   ExportPayload,
@@ -20,6 +24,10 @@ import type {
   QueryPayload,
   QueryRequestBody,
   ReplayPreview,
+  ResponseExecutionBody,
+  ResponsePlanCreateResult,
+  ResponsePlanPreview,
+  ResponsePlanRequestBody,
   SavedQuery,
   SessionPayload,
   TimelineEvent,
@@ -68,10 +76,7 @@ export function fetchCase(caseId: string) {
   return getEnvelope<CaseRecord>(`/cases/${encodeURIComponent(caseId)}`);
 }
 
-export function updateCase(
-  caseId: string,
-  body: { status?: string; owner?: string; version?: number },
-) {
+export function updateCase(caseId: string, body: CaseUpdateBody) {
   return patchEnvelope<CaseRecord>(`/cases/${encodeURIComponent(caseId)}`, body);
 }
 
@@ -126,6 +131,22 @@ export function submitReplay(body: QueryRequestBody & { confirmation: string }) 
   return postEnvelope<ReplayPreview>('/replays', { ...body, dry_run: false, confirmation: body.confirmation });
 }
 
+export function previewResponsePlan(payload: ResponsePlanRequestBody) {
+  return postEnvelope<ResponsePlanPreview>('/approvals/plans/preview', payload);
+}
+
+export function createResponsePlan(payload: ResponsePlanRequestBody, requestId: string) {
+  return postEnvelope<ResponsePlanCreateResult>('/approvals', payload, { 'x-request-id': requestId });
+}
+
+export function fetchActionCatalog() {
+  return getEnvelope<ActionCatalog>('/action-catalog');
+}
+
+export function fetchApprovalPolicy(approvalId: string) {
+  return getEnvelope<ApprovalPolicy>(`/approvals/${encodeURIComponent(approvalId)}/policy`);
+}
+
 export function fetchApprovals(status?: string) {
   return getList<ApprovalRecord>(`/approvals${buildQueryString({ status })}`);
 }
@@ -134,17 +155,11 @@ export function fetchApproval(approvalId: string) {
   return getEnvelope<ApprovalRecord>(`/approvals/${encodeURIComponent(approvalId)}`);
 }
 
-export function decideApproval(
-  approvalId: string,
-  body: { decision: 'approve' | 'reject'; comment: string; plan_sha256: string },
-) {
+export function decideApproval(approvalId: string, body: ApprovalDecisionBody) {
   return postEnvelope<ApprovalRecord>(`/approvals/${encodeURIComponent(approvalId)}/decision`, body);
 }
 
-export function executeApproval(
-  approvalId: string,
-  body: { plan_sha256: string; confirmation: string; acknowledge_irreversible?: boolean },
-) {
+export function executeApproval(approvalId: string, body: ResponseExecutionBody) {
   return postEnvelope<ApprovalRecord>(`/approvals/${encodeURIComponent(approvalId)}/execute`, body);
 }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import unittest
+from datetime import datetime, timedelta
 
 from fastapi.testclient import TestClient
 
@@ -15,6 +16,7 @@ except ImportError:  # Optional PostgreSQL extra is not installed in the default
 from highwall_console_api.app import create_app
 from highwall_console_api.config import Settings
 from highwall_console_api.fixtures import load_bundle
+from highwall_console_api.models import utc_now
 from highwall_console_api.plans import compute_plan_hash
 from highwall_console_api.repositories.control_postgres import PostgresWorkbenchControlStore
 from highwall_console_api.repositories.live import LiveWorkbenchRepository
@@ -38,7 +40,14 @@ class AtomicAuditPostgresTests(unittest.TestCase):
         self.approval = next(item for item in self.bundle.approvals if item.approval_id == "apr-2026-0042")
         self.plan_sha256 = compute_plan_hash(self.approval)
         approved = next(item for item in self.bundle.approvals if item.approval_id == "apr-2026-0039")
-        extended = approved.model_copy(update={"expires_at": "2099-12-31T00:00:00.000Z"})
+        created_at = utc_now()
+        expires_at = (
+            datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+            + timedelta(days=1)
+        ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        extended = approved.model_copy(
+            update={"created_at": created_at, "expires_at": expires_at}
+        )
         self.approved = extended.model_copy(update={"plan_sha256": compute_plan_hash(extended)})
         self._drop_failure_hook()
         self._seed()

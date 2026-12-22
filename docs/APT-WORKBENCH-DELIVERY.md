@@ -134,6 +134,8 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 26 | 前端缺少语言包 | 新增 `src/i18n/`：英文为契约、中文包必须覆盖全部 key（缺失即编译失败）；头部新增语言切换器并持久化到 `localStorage`；全部界面文案、无障碍标签、时间戳区域格式随之切换；新增 5 条用例（英文默认、切中文、列表翻译、偏好持久化、文档 lang 属性） |
 | 27 | 负责人筛选用的是 datalist 输入框，弹层样式与其它筛选器不一致 | 改为与 Severity/Status 相同的 `<select>`；选项来自新增的 `GET /api/v1/cases/owners`（租户作用域内的去重负责人），不再硬编码；保留「全部负责人」与「只看我的」两个固定项；新增 4 条后端用例与 3 条前端用例 |
 | 28 | 宿主动态端口保留导致 18093 无法绑定 | 工作台 API 默认端口改为 14093（Windows 保留段 15867-18786），端口仍可用 `WORKBENCH_API_PORT` 覆盖；启动、停止、E2E、文档同步更新 |
+| 50 | M4 前端：动作目录、策略校验与计划创建 | Approvals 页面新增只读动作目录抽屉、策略结论面板（valid / violation / unavailable 三态）、受策略约束的 Approve/Reject、执行前检查面板，以及 analyst 及以上可见的 `New response plan` 抽屉（选动作 → 结构化目标列表 → 原因/TTL/影响/不可逆风险 → Preview → Submit）。全部文案与 9 类 violation code 中英双语覆盖；新增 30 条前端单测与 6 个 E2E 场景（3 个视口共 18 次执行） |
+| 51 | 计划请求 ID 生命周期不安全 | 提交体在提交时冻结并保存在快照中；请求 ID 与冻结体在**发出请求之前**写入 sessionStorage，刷新或崩溃不会换 ID 再建一份计划；持久化按租户与可信主体分区，恢复前核对当前会话，身份或租户不匹配既不展示内容也不能重试；网络超时/5xx 视为「结果未知」，锁定草稿、禁用 Submit，只能用同一 ID 重试冻结快照或经确认放弃；409 冲突后 Submit 禁用并保留冲突状态；422 视为未创建，清除持久化并重新拉取策略展示具体违规；抽屉关闭与新建草稿走同一条保护路径；租户取自会话作用域而非硬编码 |
 | 32 | Live 审计仍是进程内状态且业务写入与审计非原子 | Live 使用 PostgreSQL `workbench_audit_log`；案件修改、审批和保存查询在同一事务中写业务行与审计行，任一写入失败全部回滚。导出、预演和回放仍需审计可用；真实回放在执行器运行前检查。`WORKBENCH_AUDIT_DSN` 必须与控制面 DSN 一致；新增强制审计失败回滚、审批拒绝审计和持久化行映射测试 |
 | 33 | 审批后没有类型化响应执行器 | 新增 `/approvals/{id}/execute`：仅执行已批准且未过期计划，校验服务端计划哈希和确定性确认串；Responder 可执行，R3 还要求 Admin 与不可逆风险确认；先原子持久化 `queued` 与审计，再调用适配器；成功/失败/尝试次数和错误码持久化，重试复用同一 `execution_id`。Demo 提供无副作用模拟器，Live 默认关闭 |
 | 34 | 检测 Finding 只能通过 CLI 查看，无法进入工作台 | 新增租户隔离的 `/findings`、`/case-drafts` 和分析师 `promote` 接口；草案转正式 `triage` 案件，使用确定性 case ID 保持幂等，首次创建写 `case.created` 审计；前端新增 Detections 页面展示规则版本、ATT&CK、证据、实体和草案，不自动执行响应 |
@@ -154,6 +156,9 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 46 | 分析师无法判断两个 Campaign 是否应合并 | 新增 `/campaigns/{id}/compare/{other}`：计算实体/技术 Jaccard、时间相似度与稳定合并分，返回共享/独有上下文和 `likely_merge|related|unrelated` 只读建议；新增 1 条比较用例 |
 | 47 | Campaign 只能静态 open/closed，无法安全推进调查生命周期 | 新增版本化状态机、PATCH 状态接口和 append-only transition ledger；业务状态/版本/ledger 在同一 SQLite 事务提交；冲突 409、非法转换 422；检测器重算保留人工状态；新增平台事务/冲突用例和 Console API 权限/版本用例 |
 | 48 | 响应动作有执行白名单，但没有统一目录和审批前策略校验 | 新增 `highwall.response-action-catalog.v1`、`/action-catalog`、`/approvals/{id}/policy`；校验 action、目标类型、最大目标数、最低风险、TTL、不可逆风险；审批和执行均 fail closed，违规审批写 `approval.refused`；新增 3 条目录/策略/审计用例 |
+| 52 | Preview 失败没有任何反馈，创建成功提示长期残留 | Preview 失败显示服务端返回的原因并提供「重试预览」入口，422 自动刷新预览失败时错误同样可见；创建成功提示在切换审批、切换状态筛选和新建草稿时清除，不再把上一条计划当成当前选中项 |
+| 53 | 端到端测试复用运行中的演示实例，验收结果受运行环境影响 | Playwright 改用专用端口（API 14094、控制台 5181），`reuseExistingServer` 关闭，测试前先重建产物；演示实例与测试后端生命周期分离，同一条命令在有无演示实例时结果一致 |
+| 54 | 持久化键直接拼接租户与主体，含分隔符的标识可能撞键 | 键的两段分别做百分号编码并转义分隔符，读取时再校验归属；新增「租户 ID 含分隔符」用例，断言不误恢复其它作用域的草稿 |
 | 49 | 响应计划只能来自 fixture 或检测器，操作员无法受控创建 | 新增 `/approvals/plans/preview` 与幂等 `POST /approvals`；服务端从目录计算最低风险、规范目标、TTL、脱敏文本和最终计划哈希；同一请求 ID 同计划幂等、不同计划 409；创建写 `approval.created` 审计；新增 2 条预览/幂等/无效计划用例 |
 
 ## 3. 已知限制
@@ -233,9 +238,9 @@ cd subprojects/platform/console
 npm ci
 npm run lint            # eslint . 无告警
 npm run typecheck       # tsc --noEmit 无错误
-npm run test            # 12 个文件 / 52 个用例全部通过
+npm run test            # 14 个文件 / 82 个用例全部通过
 npm run build           # vite build 成功
-npm run test:e2e        # 30 个用例全部通过（10 个场景 x 3 个视口）
+npm run test:e2e        # 48 个用例全部通过（16 个场景 x 3 个视口；自带 14094/5181 专用后端，不复用演示实例）
 ```
 
 Playwright 截图输出目录：`subprojects/platform/console/playwright-artifacts/screenshots/`。

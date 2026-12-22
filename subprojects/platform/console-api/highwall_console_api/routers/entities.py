@@ -8,7 +8,7 @@ from ..auth import Principal
 from ..config import Settings
 from ..deps import get_principal, get_repository, get_request_id, get_settings
 from ..errors import NotFound, ValidationFailed
-from ..repositories.base import WorkbenchRepository
+from ..repositories.base import InvestigationRepository
 from ..responses import envelope, list_envelope
 
 router = APIRouter(tags=["entities"])
@@ -18,7 +18,7 @@ router = APIRouter(tags=["entities"])
 def read_entity(
     entity_id: str,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: InvestigationRepository = Depends(get_repository),
     settings: Settings = Depends(get_settings),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
@@ -42,7 +42,7 @@ def read_entity(
 def read_neighbors(
     entity_id: str,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: InvestigationRepository = Depends(get_repository),
     settings: Settings = Depends(get_settings),
     principal: Principal = Depends(get_principal),
     relation: str = Query(default="", max_length=64),
@@ -81,7 +81,7 @@ def read_neighbors(
 def read_entity_cases(
     entity_id: str,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: InvestigationRepository = Depends(get_repository),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
     """Return the cases that reference an entity."""

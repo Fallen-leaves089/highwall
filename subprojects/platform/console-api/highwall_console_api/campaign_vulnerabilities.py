@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .detection_repository import DetectionRepository
-from .repositories.base import WorkbenchRepository
+from .repositories.base import InvestigationRepository
 from .vulnerability_repository import VulnerabilityRepository
 
 
@@ -14,7 +14,7 @@ def build_campaign_vulnerability_context(
     *,
     detection: DetectionRepository,
     vulnerabilities: VulnerabilityRepository,
-    repository: WorkbenchRepository,
+    repository: InvestigationRepository,
     tenant_ids: tuple[str, ...],
     include_closed: bool = False,
 ) -> dict[str, Any] | None:

@@ -6,7 +6,7 @@ from collections import deque
 from typing import Any
 
 from .detection_repository import DetectionRepository
-from .repositories.base import WorkbenchRepository
+from .repositories.base import InvestigationRepository
 
 _MAX_GRAPH_NODES = 201
 
@@ -15,7 +15,7 @@ def build_campaign_investigation(
     campaign_id: str,
     *,
     detection: DetectionRepository,
-    repository: WorkbenchRepository,
+    repository: InvestigationRepository,
     tenant_ids: tuple[str, ...],
     neighbors_per_entity: int = 25,
 ) -> dict[str, Any] | None:
@@ -198,7 +198,7 @@ def find_entity_path(
     *,
     source_entity_id: str,
     target_entity_id: str,
-    repository: WorkbenchRepository,
+    repository: InvestigationRepository,
     tenant_ids: tuple[str, ...],
     max_depth: int = 3,
     neighbors_per_entity: int = 20,

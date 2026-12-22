@@ -8,9 +8,10 @@ import { Pagination } from '../../components/Pagination';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateBlocks';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useSession } from '../../state/useSession';
+import type { CaseStatus, Severity } from '../../api/types';
 
-const SEVERITIES = ['critical', 'high', 'medium', 'low', 'informational'];
-const STATUSES = ['open', 'triage', 'contained', 'closed', 'false_positive'];
+const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'informational'];
+const STATUSES: CaseStatus[] = ['open', 'triage', 'contained', 'closed', 'false_positive'];
 
 const SAVED_VIEWS_KEY = 'highwall.workbench.savedViews';
 

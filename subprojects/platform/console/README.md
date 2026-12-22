@@ -53,8 +53,15 @@ python -m highwall_console_api
 
 ## End-to-end tests
 
-`npm run test:e2e` starts the console API and the preview server, then runs the
-acceptance scenarios at 1440x900, 1280x800 and 390x844:
+`npm run test:e2e` rebuilds the bundle, starts a dedicated console API and a
+dedicated preview server, then runs the acceptance scenarios at 1440x900,
+1280x800 and 390x844:
+
+The end-to-end run owns its environment. The API listens on `14094` and the
+preview server on `5181`, both different from the demo instance (`14093` /
+`5180`), and `reuseExistingServer` is disabled. A running demo can therefore
+never be reused by the suite: the result no longer depends on whatever
+happened to be listening, and an outdated bundle cannot be tested.
 
 | Scenario | Coverage |
 |---|---|
@@ -88,6 +95,44 @@ header next to the role and the time zone, and the choice is remembered in `loca
   badges, dialogs, empty states, error states and the accessibility labels.
 - The demo case records stay in the language they were written in. They are analyst content,
   not interface chrome, and they are served by the API.
+
+## Response workbench (M4)
+
+The `Approvals` page carries the typed response workbench:
+
+- **Action catalog** — a read-only drawer with the action type, title, description, minimum
+  risk, target type, maximum targets, maximum TTL, reversibility with the rollback action and
+  the allowed approval and execution roles. The panel never states that the deployment
+  executor supports an action, because the API does not report that yet.
+- **Approval policy** — every plan is validated against the catalog. The panel shows
+  `Policy valid`, `Policy violation` with the stable violation codes or `Policy unavailable`
+  when the request fails. A failed policy request never renders a valid state.
+- **Constrained actions** — `Approve` stays disabled while the policy is invalid or unknown
+  and lists every violation. `Reject` always stays available so an operator can still
+  refuse an illegal plan.
+- **Pre-execution checks** — the execute area shows the policy state, the executor state,
+  the plan hash, the expiry and the R3 acknowledgement requirement. `Execute` is disabled
+  while the policy is invalid.
+- **New response plan** — available to an analyst or higher. The draft picks an action from
+  the catalog, keeps the targets in a structured list, and is submitted with the plan hash
+  the server computed.
+
+### Request id lifecycle
+
+The request id is the idempotency key of the plan, so it is handled explicitly:
+
+| Situation | Behaviour |
+|---|---|
+| New draft | a new request id |
+| Preview | the current draft is only previewed, nothing is persisted |
+| Submit | the body is frozen and sent with the request id |
+| Network retry | the frozen body is sent again with the same id |
+| Timeout or 5xx | the outcome is unknown: the draft is locked, `Submit` is disabled, and the operator may retry the frozen snapshot with the same id or explicitly abandon the draft |
+| 409 conflict | the server reason is shown, `Submit` stays disabled and a new draft is required |
+| 422 policy violation | the policy is re-read and the concrete violations are listed |
+
+Closing the drawer or starting a new draft follows the same protection, so an unconfirmed
+submission can never be replaced by a second plan with the same action.
 
 ## Product behaviour
 

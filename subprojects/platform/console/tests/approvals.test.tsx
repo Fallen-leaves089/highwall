@@ -10,6 +10,15 @@ import {
   renderWithProviders,
   sessionPayload,
 } from './helpers';
+import type { MockRoute } from './helpers';
+
+function installApprovalQueue(extra: Record<string, MockRoute> = {}) {
+  return installFetchMock({
+    'GET /api/v1/session': { body: envelope(sessionPayload) },
+    'GET /api/v1/approvals': { body: envelope([approvalFixture], { page: 1, page_size: 25, total: 1 }) },
+    ...extra,
+  });
+}
 
 function renderApprovals() {
   return renderWithProviders(<ApprovalsPage />, '/approvals');
@@ -17,10 +26,7 @@ function renderApprovals() {
 
 describe('ApprovalsPage', () => {
   it('shows the risk, the impact scope and the plan hash', async () => {
-    installFetchMock({
-      'GET /api/v1/session': { body: envelope(sessionPayload) },
-      'GET /api/v1/approvals': { body: envelope([approvalFixture], { page: 1, page_size: 25, total: 1 }) },
-    });
+    installApprovalQueue();
     renderApprovals();
 
     const table = await screen.findByTestId('approval-table');
@@ -33,10 +39,7 @@ describe('ApprovalsPage', () => {
   });
 
   it('separates the approval status from the execution status', async () => {
-    installFetchMock({
-      'GET /api/v1/session': { body: envelope(sessionPayload) },
-      'GET /api/v1/approvals': { body: envelope([approvalFixture], { page: 1, page_size: 25, total: 1 }) },
-    });
+    installApprovalQueue();
     renderApprovals();
 
     await screen.findByTestId('approval-table');
@@ -47,9 +50,7 @@ describe('ApprovalsPage', () => {
 
   it('requires a decision comment and confirms before deciding', async () => {
     setActiveRole('responder');
-    const fetchMock = installFetchMock({
-      'GET /api/v1/session': { body: envelope(sessionPayload) },
-      'GET /api/v1/approvals': { body: envelope([approvalFixture], { page: 1, page_size: 25, total: 1 }) },
+    const fetchMock = installApprovalQueue({
       'POST /api/v1/approvals/apr-2026-0041/decision': {
         body: envelope({ ...approvalFixture, status: 'rejected', decided_by: 'demo-responder' }),
       },
@@ -71,9 +72,7 @@ describe('ApprovalsPage', () => {
 
   it('sends the plan hash with the decision', async () => {
     setActiveRole('responder');
-    const fetchMock = installFetchMock({
-      'GET /api/v1/session': { body: envelope(sessionPayload) },
-      'GET /api/v1/approvals': { body: envelope([approvalFixture], { page: 1, page_size: 25, total: 1 }) },
+    const fetchMock = installApprovalQueue({
       'POST /api/v1/approvals/apr-2026-0041/decision': {
         body: envelope({ ...approvalFixture, status: 'rejected', decided_by: 'demo-responder' }),
       },
@@ -97,10 +96,7 @@ describe('ApprovalsPage', () => {
 
   it('hides the decision controls from the analyst role', async () => {
     setActiveRole('analyst');
-    installFetchMock({
-      'GET /api/v1/session': { body: envelope(sessionPayload) },
-      'GET /api/v1/approvals': { body: envelope([approvalFixture], { page: 1, page_size: 25, total: 1 }) },
-    });
+    installApprovalQueue();
     renderApprovals();
 
     await screen.findByTestId('approval-table');

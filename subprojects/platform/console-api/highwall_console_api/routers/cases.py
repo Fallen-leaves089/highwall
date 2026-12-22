@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query
 
-from ..audit import AuditIntent, AuditLog
+from ..audit import AuditIntent
+from ..audited_writes import AuditedWrites
 from ..auth import ROLE_ANALYST, Principal, require_role
 from ..config import Settings
-from ..deps import get_audit, get_principal, get_repository, get_request_id, get_settings
+from ..deps import get_audited_writes, get_principal, get_repository, get_request_id, get_settings
 from ..errors import NotFound, ValidationFailed
 from ..models import CaseRecord, CaseStatus, CaseUpdateRequest, Severity
 from ..pagination import resolve_page
-from ..repositories.base import WorkbenchRepository
+from ..repositories.base import CaseInvestigationRepository, CaseRepository
 from ..responses import envelope, list_envelope
 
 router = APIRouter(tags=["cases"])
@@ -20,7 +21,7 @@ router = APIRouter(tags=["cases"])
 @router.get("/cases")
 def list_cases(
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: CaseRepository = Depends(get_repository),
     settings: Settings = Depends(get_settings),
     principal: Principal = Depends(get_principal),
     severity: str = Query(default=""),
@@ -72,7 +73,7 @@ def list_cases(
 @router.get("/cases/owners")
 def list_case_owners(
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: CaseRepository = Depends(get_repository),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
     """Return the distinct owners of the cases inside the tenant scope.
@@ -89,7 +90,7 @@ def list_case_owners(
 def read_case(
     case_id: str,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: CaseInvestigationRepository = Depends(get_repository),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
     """Return a single case with its affected entities."""
@@ -112,8 +113,8 @@ def update_case(
     case_id: str,
     payload: CaseUpdateRequest,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
-    audit: AuditLog = Depends(get_audit),
+    repository: CaseRepository = Depends(get_repository),
+    audited_writes: AuditedWrites = Depends(get_audited_writes),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
     """Change the status or the owner of a case. Requires the analyst role."""
@@ -142,26 +143,18 @@ def update_case(
             new_summary=f"status={updated.status.value} owner={updated.owner}",
         )
 
-    if bool(getattr(repository, "supports_atomic_audit", False)):
-        updated, previous = repository.update_case(
+    updated, _previous = audited_writes.run(
+        write=lambda audit_factory: repository.update_case(
             case_id,
             status=payload.status.value if payload.status else "",
             owner=(payload.owner or "").strip(),
             expected_version=payload.version,
             tenant_ids=principal.tenants,
-            audit_factory=audit_intent,
-        )
-    else:
-        audit.ensure_available()
-        updated, previous = repository.update_case(
-            case_id,
-            status=payload.status.value if payload.status else "",
-            owner=(payload.owner or "").strip(),
-            expected_version=payload.version,
-            tenant_ids=principal.tenants,
-        )
-        intent = audit_intent(updated, previous)
-        audit.record_intent(intent)
+            audit_factory=audit_factory,
+        ),
+        audit_factory=audit_intent,
+        success_intents=lambda result: (audit_intent(*result),),
+    )
     return envelope(updated.model_dump(mode="json"), request_id)
 
 
@@ -169,7 +162,7 @@ def update_case(
 def read_timeline(
     case_id: str,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: CaseInvestigationRepository = Depends(get_repository),
     settings: Settings = Depends(get_settings),
     principal: Principal = Depends(get_principal),
     event_type: str = Query(default=""),

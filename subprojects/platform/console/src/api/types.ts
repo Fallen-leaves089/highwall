@@ -139,6 +139,82 @@ export interface ApprovalRecord {
   execution?: ResponseExecutionRecord | null;
 }
 
+export interface ActionCatalogEntry {
+  action_type: string;
+  title: string;
+  description: string;
+  risk_level: RiskLevel;
+  target_prefixes: string[];
+  target_type: string;
+  max_targets: number;
+  max_ttl_seconds: number;
+  reversible: boolean;
+  rollback_action: string | null;
+  approval_roles: Role[];
+  execution_roles: Role[];
+}
+
+export interface ActionCatalog {
+  schema_version: string;
+  actions: ActionCatalogEntry[];
+}
+
+export interface PolicyViolation {
+  code: string;
+  field: string;
+  message: string;
+}
+
+export interface ApprovalPolicy {
+  approval_id: string;
+  action_type: string;
+  valid: boolean;
+  policy_version: string;
+  definition: ActionCatalogEntry | null;
+  violations: PolicyViolation[];
+}
+
+export interface ResponsePlanRequestBody {
+  tenant_id: string;
+  action_type: string;
+  target_ids: string[];
+  target_values: string[];
+  reason: string;
+  ttl_seconds: number;
+  impact_scope: string[];
+  irreversible_risks: string[];
+}
+
+export interface ResponsePlanPreview {
+  candidate: ApprovalRecord;
+  policy: ApprovalPolicy;
+  valid: boolean;
+  final_plan_requires_submission: boolean;
+}
+
+export interface ResponsePlanCreateResult {
+  approval: ApprovalRecord;
+  created: boolean;
+}
+
+export interface CaseUpdateBody {
+  status?: CaseStatus;
+  owner?: string;
+  version?: number;
+}
+
+export interface ApprovalDecisionBody {
+  decision: 'approve' | 'reject';
+  comment: string;
+  plan_sha256: string;
+}
+
+export interface ResponseExecutionBody {
+  plan_sha256: string;
+  confirmation: string;
+  acknowledge_irreversible?: boolean;
+}
+
 export interface ResponseExecutionRecord {
   execution_id: string;
   tenant_id: string;

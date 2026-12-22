@@ -43,6 +43,7 @@ packages = [
     "highwall_console_api",
     "highwall_console_api.repositories",
     "highwall_console_api.routers",
+    "highwall_console_api.services",
 ]
 
 [tool.ruff]

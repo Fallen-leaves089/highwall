@@ -12,6 +12,7 @@ export interface SessionState {
   formatTimestamp: (value: string | null | undefined) => string;
   canEditCases: boolean;
   canDecideApprovals: boolean;
+  canCreatePlans: boolean;
   canExport: boolean;
   canReadAudit: boolean;
   session: SessionPayload | null;

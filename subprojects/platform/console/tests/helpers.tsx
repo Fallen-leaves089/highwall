@@ -3,13 +3,35 @@ import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
+import type { ActionCatalog, ApprovalPolicy } from '../src/api/types';
 import { LanguageProvider } from '../src/i18n/LanguageProvider';
 import { SessionProvider } from '../src/state/SessionProvider';
 
+export interface MockCall {
+  /** Zero based counter of the calls that reached this route. */
+  index: number;
+  method: string;
+  url: string;
+  path: string;
+  init?: RequestInit;
+  /** Parsed request body, or the raw body when it is not JSON. */
+  body: unknown;
+}
+
+export interface MockAnswer {
+  status?: number;
+  body?: unknown;
+}
+
 export interface MockRoute {
   status?: number;
-  body: unknown;
+  body?: unknown;
   delayMs?: number;
+  /**
+   * Answer that depends on the call. The returned promise may never settle to
+   * model an answer that never arrives.
+   */
+  respond?: (call: MockCall) => MockAnswer | Promise<MockAnswer>;
 }
 
 /**
@@ -17,20 +39,45 @@ export interface MockRoute {
  *
  * The mock returns a minimal response object so the test does not depend on
  * the Response implementation of the runtime. A route may declare a delay to
- * model a slow request.
+ * model a slow request, or a `respond` callback to answer each call on its
+ * own.
  */
 export function installFetchMock(routes: Record<string, MockRoute>) {
+  const callCounts = new Map<string, number>();
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const path = url.split('?')[0];
     const method = (init?.method ?? 'GET').toUpperCase();
-    const route = routes[`${method} ${url}`] ?? routes[`${method} ${path}`] ?? routes[url] ?? routes[path];
-    const status = route?.status ?? (route ? 200 : 404);
-    const body =
+    const key = [`${method} ${url}`, `${method} ${path}`, url, path].find(
+      (candidate) => routes[candidate] !== undefined,
+    );
+    const route = key === undefined ? undefined : routes[key];
+    const index = key === undefined ? 0 : callCounts.get(key) ?? 0;
+    if (key !== undefined) {
+      callCounts.set(key, index + 1);
+    }
+    let status = route?.status ?? (route ? 200 : 404);
+    let body =
       route?.body ??
       ({
         error: { code: 'not_found', message: `No mock route for ${method} ${path}`, fields: {}, request_id: 'req_test' },
       } as unknown);
+    if (route?.respond) {
+      const answer = await route.respond({
+        index,
+        method,
+        url,
+        path,
+        init,
+        body: parseRequestBody(init),
+      });
+      if (answer.status !== undefined) {
+        status = answer.status;
+      }
+      if (answer.body !== undefined) {
+        body = answer.body;
+      }
+    }
     if (route?.delayMs) {
       await new Promise((resolve) => setTimeout(resolve, route.delayMs));
     }
@@ -44,6 +91,18 @@ export function installFetchMock(routes: Record<string, MockRoute>) {
   });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
+}
+
+function parseRequestBody(init?: RequestInit): unknown {
+  const raw = init?.body;
+  if (typeof raw !== 'string') {
+    return raw ?? undefined;
+  }
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return raw;
+  }
 }
 
 export function renderWithProviders(
@@ -215,3 +274,55 @@ export const healthFixture = {
   ],
   summary: { healthy: 1, degraded: 1, stale: 1 },
 };
+
+export const actionCatalogFixture: ActionCatalog = {
+  schema_version: 'highwall.response-action-catalog.v1',
+  actions: [
+    {
+      action_type: 'quarantine_endpoint',
+      title: 'Quarantine endpoint',
+      description: 'Isolate a managed endpoint from normal network segments.',
+      risk_level: 'R2',
+      target_prefixes: ['device-'],
+      target_type: 'device',
+      max_targets: 8,
+      max_ttl_seconds: 2592000,
+      reversible: true,
+      rollback_action: 'release_endpoint',
+      approval_roles: ['responder', 'admin'],
+      execution_roles: ['responder', 'admin'],
+    },
+    {
+      action_type: 'rotate_service_credential',
+      title: 'Rotate service credential',
+      description: 'Invalidate and replace a service account credential.',
+      risk_level: 'R1',
+      target_prefixes: ['user-'],
+      target_type: 'service_account',
+      max_targets: 4,
+      max_ttl_seconds: 2592000,
+      reversible: false,
+      rollback_action: null,
+      approval_roles: ['responder', 'admin'],
+      execution_roles: ['responder', 'admin'],
+    },
+  ],
+};
+
+/**
+ * Build a policy report for the catalog fixture.
+ *
+ * The approval id is part of the payload the panel shows, so a test that
+ * needs another id overrides it instead of duplicating the fixture.
+ */
+export function approvalPolicyFixture(overrides: Partial<ApprovalPolicy> = {}): ApprovalPolicy {
+  return {
+    approval_id: 'apr-2026-0041',
+    action_type: 'quarantine_endpoint',
+    valid: true,
+    policy_version: 'highwall.response-action-catalog.v1',
+    definition: actionCatalogFixture.actions[0],
+    violations: [],
+    ...overrides,
+  };
+}

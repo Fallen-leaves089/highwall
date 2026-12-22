@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from .. import __version__
 from ..config import Settings
 from ..deps import get_principal, get_repository, get_request_id, get_settings
-from ..repositories.base import WorkbenchRepository
+from ..repositories.base import HealthRepository
 from ..responses import envelope
 from ..services import query_capacity
 
@@ -17,7 +17,7 @@ router = APIRouter(tags=["health"])
 @router.get("/health")
 def read_health(
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: HealthRepository = Depends(get_repository),
     settings: Settings = Depends(get_settings),
     _principal: object = Depends(get_principal),
 ) -> dict[str, object]:

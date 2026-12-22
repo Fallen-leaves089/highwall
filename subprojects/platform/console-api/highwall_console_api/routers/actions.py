@@ -8,7 +8,7 @@ from ..action_catalog import catalog_mapping, validate_approval_policy
 from ..auth import Principal
 from ..deps import get_principal, get_repository, get_request_id
 from ..errors import NotFound
-from ..repositories.base import WorkbenchRepository
+from ..repositories.base import ApprovalRepository
 from ..responses import envelope
 
 router = APIRouter(tags=["actions"])
@@ -29,7 +29,7 @@ def read_action_catalog(
 def read_approval_policy(
     approval_id: str,
     request_id: str = Depends(get_request_id),
-    repository: WorkbenchRepository = Depends(get_repository),
+    repository: ApprovalRepository = Depends(get_repository),
     principal: Principal = Depends(get_principal),
 ) -> dict[str, object]:
     """Validate one response plan against the action catalog."""

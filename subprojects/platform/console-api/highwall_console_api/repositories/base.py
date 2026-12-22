@@ -1,11 +1,8 @@
 """Repository protocols for the console API.
 
-The API layer only depends on these protocols so that demo fixtures can be
-replaced by live stores (PostgreSQL entity graph, ClickHouse telemetry)
-without changing the contract.
-
-Every list operation accepts the tenant scope of the caller. Every query
-accepts an optional deadline so a slow adapter can be interrupted.
+The API layer depends on focused capabilities instead of one monolithic
+storage interface. The composite ``WorkbenchRepository`` remains the runtime
+contract for the demo and live implementations.
 """
 
 from __future__ import annotations
@@ -27,10 +24,8 @@ from ..models import (
 )
 
 
-class WorkbenchRepository(Protocol):
-    """Read and write access to the workbench investigation data."""
-
-    supports_atomic_audit: bool
+class CaseRepository(Protocol):
+    """Case queue, ownership and lifecycle operations."""
 
     def list_cases(
         self,
@@ -48,9 +43,14 @@ class WorkbenchRepository(Protocol):
         ...
 
     def list_owners(self, *, tenant_ids: tuple[str, ...] = ()) -> list[str]:
-        """Return the distinct owners of the cases inside the tenant scope."""
+        ...
 
-    def get_case(self, case_id: str, *, tenant_ids: tuple[str, ...] = ()) -> CaseRecord | None:
+    def get_case(
+        self,
+        case_id: str,
+        *,
+        tenant_ids: tuple[str, ...] = (),
+    ) -> CaseRecord | None:
         ...
 
     def update_case(
@@ -63,7 +63,7 @@ class WorkbenchRepository(Protocol):
         tenant_ids: tuple[str, ...] = (),
         audit_factory: Callable[[CaseRecord, CaseRecord], AuditIntent] | None = None,
     ) -> tuple[CaseRecord, CaseRecord]:
-        """Return ``(updated_case, previous_case)``; raises on unknown case or version conflict."""
+        ...
 
     def create_case(
         self,
@@ -79,7 +79,11 @@ class WorkbenchRepository(Protocol):
         tenant_ids: tuple[str, ...] = (),
         audit_factory: Callable[[CaseRecord], AuditIntent] | None = None,
     ) -> tuple[CaseRecord, bool]:
-        """Create a case idempotently and return ``(case, created)``."""
+        ...
+
+
+class InvestigationRepository(Protocol):
+    """Timeline, entity and local graph investigation reads."""
 
     def timeline(
         self,
@@ -94,7 +98,12 @@ class WorkbenchRepository(Protocol):
     ) -> tuple[list[TimelineEvent], int]:
         ...
 
-    def get_entity(self, entity_id: str, *, tenant_ids: tuple[str, ...] = ()) -> EntityRecord | None:
+    def get_entity(
+        self,
+        entity_id: str,
+        *,
+        tenant_ids: tuple[str, ...] = (),
+    ) -> EntityRecord | None:
         ...
 
     def neighbors(
@@ -116,6 +125,14 @@ class WorkbenchRepository(Protocol):
     ) -> list[CaseRecord]:
         ...
 
+
+class CaseInvestigationRepository(CaseRepository, InvestigationRepository, Protocol):
+    """Case reads that also resolve linked entities or timelines."""
+
+
+class EventQueryRepository(Protocol):
+    """Bounded telemetry search."""
+
     def query_events(
         self,
         *,
@@ -132,6 +149,10 @@ class WorkbenchRepository(Protocol):
     ) -> list[TimelineEvent]:
         ...
 
+
+class ApprovalRepository(Protocol):
+    """Typed response plan approval and execution persistence."""
+
     def list_approvals(
         self,
         *,
@@ -142,7 +163,12 @@ class WorkbenchRepository(Protocol):
     ) -> tuple[list[ApprovalRecord], int]:
         ...
 
-    def get_approval(self, approval_id: str, *, tenant_ids: tuple[str, ...] = ()) -> ApprovalRecord | None:
+    def get_approval(
+        self,
+        approval_id: str,
+        *,
+        tenant_ids: tuple[str, ...] = (),
+    ) -> ApprovalRecord | None:
         ...
 
     def create_approval(
@@ -152,7 +178,7 @@ class WorkbenchRepository(Protocol):
         tenant_ids: tuple[str, ...] = (),
         audit_factory: Callable[[ApprovalRecord], AuditIntent] | None = None,
     ) -> tuple[ApprovalRecord, bool]:
-        """Create a pending response plan idempotently."""
+        ...
 
     def decide_approval(
         self,
@@ -165,7 +191,7 @@ class WorkbenchRepository(Protocol):
         tenant_ids: tuple[str, ...] = (),
         audit_factory: Callable[[ApprovalRecord, ApprovalRecord, str], AuditIntent] | None = None,
     ) -> tuple[ApprovalRecord, ApprovalRecord, str]:
-        """Return ``(updated, previous, outcome)``; ``outcome`` is ``ok`` or a failure reason."""
+        ...
 
     def begin_response_execution(
         self,
@@ -198,6 +224,10 @@ class WorkbenchRepository(Protocol):
     ) -> ResponseExecutionRecord | None:
         ...
 
+
+class SavedQueryRepository(Protocol):
+    """Named hunt query persistence."""
+
     def list_saved_queries(self, *, tenant_ids: tuple[str, ...] = ()) -> list[SavedQuery]:
         ...
 
@@ -212,5 +242,24 @@ class WorkbenchRepository(Protocol):
     ) -> SavedQuery:
         ...
 
+
+class HealthRepository(Protocol):
     def health_components(self) -> list[HealthComponent]:
         ...
+
+
+class AuditCapableRepository(Protocol):
+    supports_atomic_audit: bool
+
+
+class WorkbenchRepository(
+    AuditCapableRepository,
+    CaseRepository,
+    InvestigationRepository,
+    EventQueryRepository,
+    ApprovalRepository,
+    SavedQueryRepository,
+    HealthRepository,
+    Protocol,
+):
+    """Composite storage contract retained for the application state."""

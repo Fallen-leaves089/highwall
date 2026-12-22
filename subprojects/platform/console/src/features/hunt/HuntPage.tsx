@@ -11,10 +11,11 @@ import {
   saveQuery,
   submitReplay,
 } from '../../api/workbench';
-import type { QueryRequestBody, TimelineEvent } from '../../api/types';
+import type { QueryRequestBody, TimelineEvent, TimelineEventType } from '../../api/types';
 import { DecisionBadge, SeverityBadge } from '../../components/Badges';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Drawer } from '../../components/Drawer';
+import { EntityChip } from '../../components/EntityChip';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateBlocks';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useSession } from '../../state/useSession';
@@ -37,7 +38,16 @@ const EVENT_CLASSES = [
   'user_inventory',
   'security_control',
 ];
-const EVENT_TYPES = ['', 'detection', 'identity', 'network', 'endpoint', 'response', 'access', 'policy'];
+const EVENT_TYPES: ('' | TimelineEventType)[] = [
+  '',
+  'detection',
+  'identity',
+  'network',
+  'endpoint',
+  'response',
+  'access',
+  'policy',
+];
 
 const DEFAULT_FORM = {
   tenant_id: '',
@@ -578,15 +588,12 @@ export function HuntPage() {
                     <td>
                       <div className="cell-chips">
                         {event.entity_ids.map((id) => (
-                          <button
+                          <EntityChip
                             key={id}
-                            type="button"
-                            className="chip-button"
-                            onClick={() => setEntityId(id)}
-                            data-testid="hunt-entity"
-                          >
-                            {id}
-                          </button>
+                            entityId={id}
+                            onSelect={setEntityId}
+                            testId="hunt-entity"
+                          />
                         ))}
                       </div>
                     </td>
@@ -747,9 +754,7 @@ export function HuntPage() {
                 <h3 className="detail-block__title">{t('case.entities')}</h3>
                 <div className="cell-chips">
                   {selectedEvent.entity_ids.map((id) => (
-                    <button key={id} type="button" className="chip-button" onClick={() => setEntityId(id)}>
-                      {id}
-                    </button>
+                    <EntityChip key={id} entityId={id} onSelect={setEntityId} />
                   ))}
                 </div>
               </section>

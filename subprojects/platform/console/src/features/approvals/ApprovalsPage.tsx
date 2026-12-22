@@ -1,17 +1,25 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Play, ShieldCheck, ShieldX } from 'lucide-react';
+import { BookOpen, Play, ShieldCheck, ShieldX } from 'lucide-react';
 import { ApiError } from '../../api/client';
-import { decideApproval, executeApproval, fetchApprovals } from '../../api/workbench';
+import {
+  decideApproval,
+  executeApproval,
+  fetchApprovalPolicy,
+  fetchApprovals,
+} from '../../api/workbench';
 import { ApprovalStatusBadge, RiskBadge } from '../../components/Badges';
+import { ActionCatalogPanel } from './ActionCatalogPanel';
+import { ApprovalPolicyPanel, type PolicyViewState } from './ApprovalPolicyPanel';
+import { ResponsePlanBuilder } from './ResponsePlanBuilder';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateBlocks';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useSession } from '../../state/useSession';
-import type { ApprovalRecord } from '../../api/types';
+import type { ApprovalDecisionBody, ApprovalRecord, ApprovalStatus } from '../../api/types';
 
-const STATUS_FILTERS = ['pending', 'approved', 'rejected', 'expired', ''];
+const STATUS_FILTERS: ('' | ApprovalStatus)[] = ['pending', 'approved', 'rejected', 'expired', ''];
 
 function remainingTtl(expiresAt: string, now: number): string {
   const expires = new Date(expiresAt).getTime();
@@ -32,9 +40,28 @@ function remainingTtl(expiresAt: string, now: number): string {
   return `${Math.round(hours / 24)} d left`;
 }
 
+/**
+ * The scope the operator confirms.
+ *
+ * Both confirmation dialogs list the same plan, action and targets. Only the
+ * execution dialog adds the risk of the action.
+ */
+function approvalImpact(approval: ApprovalRecord | undefined, options: { risk?: boolean } = {}): string[] {
+  if (!approval) {
+    return [];
+  }
+  return [
+    `Plan: ${approval.approval_id}`,
+    `Action: ${approval.action_type}`,
+    ...(options.risk ? [`Risk: ${approval.risk_level}`] : []),
+    `Targets: ${approval.target_ids.join(', ')}`,
+    `Impact: ${approval.impact_scope.join(' ')}`,
+  ];
+}
+
 export function ApprovalsPage() {
   const queryClient = useQueryClient();
-  const { formatTimestamp, canDecideApprovals } = useSession();
+  const { formatTimestamp, canDecideApprovals, canCreatePlans, session } = useSession();
   const { t } = useTranslation();
 
   const [status, setStatus] = useState('pending');
@@ -46,6 +73,9 @@ export function ApprovalsPage() {
   const [confirmExecution, setConfirmExecution] = useState(false);
   const [acknowledgeIrreversible, setAcknowledgeIrreversible] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
+  const [createdPlan, setCreatedPlan] = useState<ApprovalRecord | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -61,9 +91,28 @@ export function ApprovalsPage() {
   const selected: ApprovalRecord | undefined = approvals.find((item) => item.approval_id === selectedId) ?? approvals[0];
   const selectedApprovalId = selected?.approval_id ?? '';
 
+  const policyQuery = useQuery({
+    queryKey: ['approval-policy', selectedApprovalId],
+    queryFn: () => fetchApprovalPolicy(selectedApprovalId),
+    enabled: Boolean(selectedApprovalId),
+  });
+
+  const policyState: PolicyViewState = policyQuery.isPending
+    ? { kind: 'loading' }
+    : policyQuery.isError
+      ? {
+          kind: 'unavailable',
+          message:
+            policyQuery.error instanceof Error
+              ? policyQuery.error.message
+              : t('approvals.policyUnavailable'),
+        }
+      : { kind: 'ready', policy: policyQuery.data.data };
+  const policyValid = policyState.kind === 'ready' && policyState.policy.valid;
+  const policyBlocked = policyState.kind !== 'ready' || !policyState.policy.valid;
+
   const decisionMutation = useMutation({
-    mutationFn: (payload: { decision: 'approve' | 'reject'; comment: string; plan_sha256: string }) =>
-      decideApproval(selectedApprovalId, payload),
+    mutationFn: (payload: ApprovalDecisionBody) => decideApproval(selectedApprovalId, payload),
     onSuccess: async () => {
       setConfirmDecision(null);
       setComment('');
@@ -72,7 +121,19 @@ export function ApprovalsPage() {
     },
     onError: (error) => {
       setConfirmDecision(null);
-      setDecisionError(error instanceof ApiError ? error.message : 'The decision could not be recorded.');
+      setDecisionError(
+        error instanceof ApiError ? error.message : t('approvals.decisionError'),
+      );
+      if (error instanceof ApiError && error.status === 422) {
+        // The server revalidates the plan. The comment stays and the policy
+        // report is refreshed so the operator sees the current violations.
+        void queryClient.invalidateQueries({ queryKey: ['approval-policy', selectedApprovalId] });
+        return;
+      }
+      if (error instanceof ApiError && error.status === 409) {
+        // Version, hash or expiry conflicts are never retried automatically.
+        setDecisionError(t('approvals.policyConflict'));
+      }
     },
   });
 
@@ -128,6 +189,31 @@ export function ApprovalsPage() {
       </div>
 
       <div className="filter-bar filter-bar--compact">
+        <div className="filter-bar__actions">
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => setCatalogOpen(true)}
+            data-testid="open-catalog"
+          >
+            <BookOpen size={14} aria-hidden="true" />
+            {t('approvals.catalogTitle')}
+          </button>
+          {canCreatePlans ? (
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={() => {
+                // A new draft must not keep the banner of the previous plan.
+                setCreatedPlan(null);
+                setBuilderOpen(true);
+              }}
+              data-testid="open-builder"
+            >
+              {t('approvals.builderTitle')}
+            </button>
+          ) : null}
+        </div>
         <div className="filter-bar__field">
           <label htmlFor="approval-status">{t('common.status')}</label>
           <select
@@ -136,6 +222,7 @@ export function ApprovalsPage() {
             onChange={(event) => {
               setStatus(event.target.value);
               setSelectedId(null);
+              setCreatedPlan(null);
             }}
             data-testid="approval-status-filter"
           >
@@ -190,6 +277,7 @@ export function ApprovalsPage() {
                         setDecisionError(null);
                         setExecutionError(null);
                         setAcknowledgeIrreversible(false);
+                        setCreatedPlan(null);
                       }}
                     >
                       <td className="mono">{item.approval_id}</td>
@@ -274,6 +362,11 @@ export function ApprovalsPage() {
                   </dl>
                 ) : null}
               </section>
+
+              <ApprovalPolicyPanel
+                state={policyState}
+                onRetry={() => void policyQuery.refetch()}
+              />
 
               <section className="detail-block">
                 <h3 className="detail-block__title">{t('approvals.targets')}</h3>
@@ -379,16 +472,71 @@ export function ApprovalsPage() {
                           {executionError}
                         </p>
                       ) : null}
+                      <h4 className="detail-block__subtitle">{t('approvals.executeChecks')}</h4>
+                      <dl className="detail-grid" data-testid="execute-checks">
+                        <div>
+                          <dt>{t('approvals.executeChecksPolicy')}</dt>
+                          <dd data-testid="execute-check-policy">
+                            {policyState.kind === 'loading' ? (
+                              <span className="muted">{t('approvals.policyChecking')}</span>
+                            ) : policyState.kind === 'ready' && policyState.policy.valid ? (
+                              <span className="badge badge--positive">{t('approvals.policyValid')}</span>
+                            ) : policyState.kind === 'ready' ? (
+                              <span className="badge badge--critical">{t('approvals.policyViolation')}</span>
+                            ) : (
+                              <span className="badge badge--medium">{t('approvals.policyUnavailable')}</span>
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t('approvals.executeChecksExecutor')}</dt>
+                          <dd data-testid="execute-check-executor">
+                            {selected.executor_enabled ? (
+                              <span className="badge badge--positive">{t('approvals.executorAvailable')}</span>
+                            ) : (
+                              <span className="muted">{t('approvals.executorSupportUnknown')}</span>
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t('approvals.executeChecksHash')}</dt>
+                          <dd className="mono break-all">{selected.plan_sha256}</dd>
+                        </div>
+                        <div>
+                          <dt>{t('approvals.executeChecksExpiry')}</dt>
+                          <dd>
+                            {formatTimestamp(selected.expires_at)}{' '}
+                            <span className="muted">({remainingTtl(selected.expires_at, now)})</span>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t('approvals.executeChecksIrreversible')}</dt>
+                          <dd>
+                            {selected.risk_level === 'R3'
+                              ? t('approvals.executeChecksRequired')
+                              : t('approvals.executeChecksNotRequired')}
+                          </dd>
+                        </div>
+                      </dl>
+                      {policyBlocked ? (
+                        <p className="inline-error" data-testid="execute-policy-blocked">
+                          {t('approvals.approveBlocked')}
+                        </p>
+                      ) : null}
                       <div className="detail-block__actions">
                         <button
                           type="button"
                           className="button button--danger"
                           onClick={() => setConfirmExecution(true)}
-                          disabled={executionMutation.isPending || (selected.risk_level === 'R3' && !acknowledgeIrreversible)}
+                          disabled={
+                            executionMutation.isPending ||
+                            policyBlocked ||
+                            (selected.risk_level === 'R3' && !acknowledgeIrreversible)
+                          }
                           data-testid="execute-plan"
                         >
                           <Play size={14} aria-hidden="true" />
-                          Execute plan
+                          {t('approvals.executeButton')}
                         </button>
                       </div>
                     </>
@@ -420,11 +568,17 @@ export function ApprovalsPage() {
                           {decisionError}
                         </p>
                       ) : null}
+                      {policyBlocked ? (
+                        <p className="inline-error" data-testid="approve-blocked">
+                          {t('approvals.approveBlocked')}
+                        </p>
+                      ) : null}
                       <div className="detail-block__actions">
                         <button
                           type="button"
                           className="button button--primary"
                           onClick={() => setConfirmDecision('approve')}
+                          disabled={!policyValid}
                           data-testid="approve-plan"
                         >
                           <ShieldCheck size={14} aria-hidden="true" />
@@ -457,6 +611,33 @@ export function ApprovalsPage() {
         </aside>
       </div>
 
+      <ActionCatalogPanel open={catalogOpen} onClose={() => setCatalogOpen(false)} />
+
+      {createdPlan ? (
+        <p className="inline-note" data-testid="created-plan-banner">
+          {t('approvals.builderCreated', { approval_id: createdPlan.approval_id })}{' '}
+          <span className="mono">{createdPlan.plan_sha256}</span>
+        </p>
+      ) : null}
+
+      {builderOpen ? (
+        <ResponsePlanBuilder
+          // A new identity or a new tenant gets a fresh drawer. The pending
+          // request of another identity is never restored into it.
+          key={`${session?.tenants[0] ?? ''}|${session?.subject ?? ''}`}
+          open
+          onClose={() => setBuilderOpen(false)}
+          onCreated={(approval) => {
+            // The console enters the generated pending approval and shows the
+            // final plan hash that the server returned.
+            setBuilderOpen(false);
+            setCreatedPlan(approval);
+            setSelectedId(approval.approval_id);
+            void queryClient.invalidateQueries({ queryKey: ['approvals'] });
+          }}
+        />
+      ) : null}
+
       <ConfirmDialog
         open={confirmDecision !== null}
         title={confirmDecision === 'approve' ? t('approvals.approveTitle') : t('approvals.rejectTitle')}
@@ -465,16 +646,7 @@ export function ApprovalsPage() {
             ? t('approvals.approveDescription')
             : t('approvals.rejectDescription')
         }
-        impact={
-          selected
-            ? [
-                `Plan: ${selected.approval_id}`,
-                `Action: ${selected.action_type}`,
-                `Targets: ${selected.target_ids.join(', ')}`,
-                `Impact: ${selected.impact_scope.join(' ')}`,
-              ]
-            : []
-        }
+        impact={approvalImpact(selected)}
         confirmLabel={confirmDecision === 'approve' ? t('approvals.approvePlan') : t('approvals.rejectPlan')}
         tone={confirmDecision === 'approve' ? 'default' : 'danger'}
         busy={decisionMutation.isPending}
@@ -486,17 +658,7 @@ export function ApprovalsPage() {
         open={confirmExecution}
         title={t('approvals.executeTitle')}
         description={t('approvals.executeDescription')}
-        impact={
-          selected
-            ? [
-                `Plan: ${selected.approval_id}`,
-                `Action: ${selected.action_type}`,
-                `Risk: ${selected.risk_level}`,
-                `Targets: ${selected.target_ids.join(', ')}`,
-                `Impact: ${selected.impact_scope.join(' ')}`,
-              ]
-            : []
-        }
+        impact={approvalImpact(selected, { risk: true })}
         confirmLabel={t('approvals.executeButton')}
         tone="danger"
         busy={executionMutation.isPending}
