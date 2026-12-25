@@ -84,6 +84,9 @@ docker compose -f deploy/platform-lab/compose.yaml down
 浏览器或命令行访问网关时会由 HAProxy 注入 `x-live-user`、`x-forwarded-role` 和
 `x-forwarded-tenant`。不要从外部网络发布这些端口。
 
+可选的安卓旁路探针见 `deploy/android-probe/`。它使用独立的本机只读代理和防火墙规则，
+不要把 `18080` 管理入口绑定到局域网。
+
 网关对后端禁用连接复用，使用 1 秒连接超时、1 秒健康检查、连续 2 次失败摘除和跨实例重试。
 修改这些参数后必须重新运行 `drill-api-failover.ps1`。
 

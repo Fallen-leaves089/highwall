@@ -1,0 +1,7 @@
+# Replace with the PC address on the trusted local network.
+ENDPOINT="http://192.168.2.11:18081/healthz/ready"
+INTERVAL_SECONDS=30
+TIMEOUT_SECONDS=5
+FAILURE_THRESHOLD=3
+LOG_FILE="$HOME/.highwall/probe.log"
+STATUS_FILE="$HOME/.highwall/status"

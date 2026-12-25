@@ -1,0 +1,6 @@
+{
+  "BindAddress": "192.168.2.11",
+  "Port": 18081,
+  "PhoneAddress": "192.168.2.9",
+  "Upstream": "http://127.0.0.1:18080/healthz/ready"
+}
