@@ -23,12 +23,18 @@ class _ClickHouseHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urllib.parse.urlsplit(self.path)
-        query = urllib.parse.parse_qs(parsed.query).get("query", [""])[0]
+        query_values = urllib.parse.parse_qs(parsed.query)
+        query = query_values.get("query", [""])[0]
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length)
         self.__class__.requests.append(
             {
                 "query": query,
+                "parameters": {
+                    key: values[-1]
+                    for key, values in query_values.items()
+                    if key not in {"query", "output_format_json_quote_64bit_integers", "database"}
+                },
                 "body": body,
                 "user": self.headers.get("X-ClickHouse-User"),
                 "password": self.headers.get("X-ClickHouse-Key"),
@@ -203,6 +209,20 @@ class ClickHouseTests(unittest.TestCase):
         sink = ClickHouseEventSink(ClickHouseConfig(endpoint=self.url, ensure_schema=False))
         with self.assertRaisesRegex(ClickHouseStoreError, "deadline"):
             sink.query_events(EventFilter("tenant_demo", deadline=time.monotonic() - 1))
+
+    def test_query_deadline_is_forwarded_as_server_execution_budget(self) -> None:
+        _ClickHouseHandler.select_payload = b""
+        sink = ClickHouseEventSink(ClickHouseConfig(endpoint=self.url, ensure_schema=False))
+        deadline = time.monotonic() + 0.75
+
+        events = sink.query_events(EventFilter("tenant_demo", deadline=deadline))
+
+        self.assertEqual(events, [])
+        parameters = _ClickHouseHandler.requests[-1]["parameters"]
+        self.assertIn("max_execution_time", parameters)
+        budget = float(str(parameters["max_execution_time"]))
+        self.assertGreater(budget, 0)
+        self.assertLessEqual(budget, 0.75)
 
     def test_configuration_validation(self) -> None:
         with self.assertRaisesRegex(ValueError, "HTTPS"):

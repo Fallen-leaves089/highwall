@@ -32,6 +32,16 @@ if [ -f "$STATE_DIR/enable-ssh" ] && [ -x "$PREFIX/bin/sshd" ]; then
     fi
 fi
 
+ALERT_RECEIVER_SCRIPT="$STATE_DIR/alert-receiver.py"
+ALERT_RECEIVER_LOCK="$STATE_DIR/alert-receiver.lock"
+if [ -f "$STATE_DIR/enable-alerts" ] &&
+    [ -x "$PREFIX/bin/python" ] &&
+    [ -f "$ALERT_RECEIVER_SCRIPT" ] &&
+    flock -n "$ALERT_RECEIVER_LOCK" true 9>&-; then
+    nohup "$PREFIX/bin/python" "$ALERT_RECEIVER_SCRIPT" \
+        >> "$STATE_DIR/alert-receiver.log" 2>&1 9>&- &
+fi
+
 if [ -r "$PID_FILE" ]; then
     probe_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
     case "$probe_pid" in

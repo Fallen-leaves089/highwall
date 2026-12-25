@@ -162,6 +162,8 @@ services:
     container_name: highwall-lab-alertmanager
     profiles: ["observability"]
     restart: unless-stopped
+    extra_hosts:
+      - "highwall-phone:${HIGHWALL_PHONE_ADDRESS:-127.0.0.1}"
     ports:
       - "127.0.0.1:19093:9093"
     volumes:

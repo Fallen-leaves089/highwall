@@ -6,6 +6,8 @@ param(
     [int]$PhonePort = 8022,
     [string]$NodePath = "",
     [string]$PythonPath = "",
+    [ValidateRange(1, 365)]
+    [int]$KeepCount = 14,
     [System.Security.SecureString]$Passphrase
 )
 
@@ -148,6 +150,26 @@ try {
     $remoteDigest = (($remoteDigestLine -join " ") -split "\s+")[0].ToLowerInvariant()
     if ($remoteDigest -cne $localDigest) {
         throw "remote backup checksum mismatch"
+    }
+
+    $backupRoot = [System.IO.Path]::GetFullPath($backupDirectory).TrimEnd("\") + "\"
+    $localBackups = @(
+        Get-ChildItem -LiteralPath $backupDirectory -Filter "control-*.hwbackup" -File |
+            Sort-Object LastWriteTimeUtc -Descending
+    )
+    foreach ($oldBackup in @($localBackups | Select-Object -Skip $KeepCount)) {
+        $oldPath = [System.IO.Path]::GetFullPath($oldBackup.FullName)
+        if (-not $oldPath.StartsWith($backupRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "refusing to remove unexpected local backup path: $oldPath"
+        }
+        [System.IO.File]::Delete($oldPath)
+    }
+    $remoteCleanup = "ls -1t highwall-backups/control-*.hwbackup 2>/dev/null | " +
+        "tail -n +$($KeepCount + 1) | while IFS= read -r path; do " +
+        'if [ -n "$path" ]; then rm -f -- "$path"; fi; done'
+    & ssh @sshOptions "${PhoneUser}@${phoneAddress}" $remoteCleanup
+    if ($LASTEXITCODE -ne 0) {
+        throw "remote backup retention cleanup failed"
     }
 
     Write-Output "control_backup=passed file=$remoteName sha256=$localDigest"

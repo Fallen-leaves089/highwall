@@ -87,6 +87,25 @@ docker compose -f deploy/platform-lab/compose.yaml down
 可选的安卓旁路探针见 `deploy/android-probe/`。它使用独立的本机只读代理和防火墙规则，
 不要把 `18080` 管理入口绑定到局域网。
 
+Alertmanager 的 Webhook 接收端是可选的安卓手机。复制 `.env.example` 为 `.env`，把
+`HIGHWALL_PHONE_ADDRESS` 设为受信任局域网内的手机地址；Token 文件放在
+`<HIGHWALL_LAB_ROOT>\alertmanager\phone-webhook-token`，并同步到手机 Termux 的私有目录。
+`.env` 和 Token 均不进入 Git。
+
+网关混合负载测试：
+
+```powershell
+# 1 分钟快速验证
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy/platform-lab/scripts/soak-gateway.ps1 `
+  -DurationMinutes 1 -IntervalMilliseconds 250
+
+# 8 小时稳定性测试
+powershell -NoProfile -ExecutionPolicy Bypass -File deploy/platform-lab/scripts/soak-gateway.ps1 `
+  -DurationMinutes 480 -IntervalMilliseconds 1000
+```
+
+结果写入 `<HIGHWALL_LAB_ROOT>\drills\gateway-soak-*.json`。
+
 网关对后端禁用连接复用，使用 1 秒连接超时、1 秒健康检查、连续 2 次失败摘除和跨实例重试。
 修改这些参数后必须重新运行 `drill-api-failover.ps1`。
 

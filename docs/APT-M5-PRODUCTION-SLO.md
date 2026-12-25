@@ -21,6 +21,8 @@ Console API 的 `GET /metrics` 提供 Prometheus 文本指标：
 
 `/healthz/live` 只表示进程存活；`/healthz/ready` 表示当前实例的必要依赖可服务。
 现有 `/api/v1/health` 仍是业务组件健康详情，不直接充当容器探针。
+ClickHouse 查询会把剩余 deadline 同时写入 HTTP 超时和服务端 `max_execution_time`；
+超过预算后客户端返回 `query_timeout`，服务端查询也会被终止或连接被关闭。
 
 ## 2. 初始 SLI / SLO
 
@@ -101,13 +103,18 @@ Prometheus 和 Alertmanager，并提供：
 HAProxy 使用 1 秒连接超时、1 秒健康检查间隔、连续 2 次失败摘除和跨实例重试，并禁用后端
 连接复用，避免实例重启后的陈旧连接继续接收请求。修改这些参数后必须重新运行故障转移演练。
 
-该 lab 的 Alertmanager receiver 是无通知对象的本地 sink，Grafana 面板未随仓库提供。
-它只能证明单机多实例、主备复制、备份恢复和升级回滚路径，不能当作跨主机生产 HA。
+该 lab 的 Alertmanager 可通过受 Token 保护的本地 Webhook 把 firing/resolved 告警送到
+安卓手机的 Termux 通知；Token 和手机地址从 D 盘运行时配置注入，不写入仓库。Grafana
+面板未随仓库提供。它只能证明单机多实例、主备复制、备份恢复和升级回滚路径，不能当作
+跨主机生产 HA。
 
 `deploy/android-probe/` 可用一台安卓手机提供旁路就绪探测、本地告警和加密控制面备份
 副本，但手机不是数据库或服务副本。实测华为 Android 11 需要手动放行 Termux 后台活动；
 即使放行，厂商仍可能延迟第三方开机广播，因此手机重启后的首次探测可能等待持久
 JobScheduler 调度窗口，不能宣称重启后立即恢复。
+
+`soak-gateway.ps1` 提供 1 分钟快速负载和 8 小时稳定性测试入口，输出成功率和延迟分位数。
+8 小时测试必须实际跑满后才能作为稳定性证据；短时冒烟不能替代。
 
 ## 7. 仍未覆盖
 

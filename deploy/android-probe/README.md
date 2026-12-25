@@ -32,7 +32,14 @@ Port `18080` remains bound to loopback for the management workbench.
 
 The start and firewall scripts read `D:\highwall-runtime\android\phone-probe.json` when it
 exists. Copy `phone-probe.example.json` there and update `PhoneAddress` after a DHCP lease
-change, then rerun the firewall script and restart the proxy. The user Startup folder may
+change. From an elevated PowerShell, update all PC-side address settings atomically with:
+
+```powershell
+.\deploy\android-probe\update-phone-address.ps1 -PhoneAddress 192.168.2.5
+```
+
+The script updates the runtime JSON and ignored `.env`, replaces the phone-only firewall
+rule, restarts the read-only proxy and recreates Alertmanager. The user Startup folder may
 run `start-pc-probe.ps1` automatically at login; it reads the same runtime file.
 
 ## Termux setup
@@ -41,7 +48,7 @@ Install the minimal packages inside Termux:
 
 ```sh
 apt-get update
-apt-get install -y curl openssh termux-api
+apt-get install -y curl openssh termux-api python
 ```
 
 Create `~/.highwall`, copy `highwall-probe.sh`, `job-start-highwall.sh` and
@@ -93,8 +100,48 @@ stored by the scripts or sent to the phone; keep an independent recovery copy of
 encryption. Plaintext backup and checksum files are removed locally after a successful
 encryption or restore. The phone copy is checked with SHA-256 after transfer and set to mode
 `600`. Add `-ReplaceExisting` only when intentionally overwriting a non-empty restore target.
+After a verified transfer, both local and phone retention keep the newest 14
+`control-*.hwbackup` files by default; use `-KeepCount` to change that limit.
 
 Do not run the backup without a passphrase that can still be recovered if the PC is lost.
+
+To register the daily task and create the first formal backup, run this locally so the
+passphrase can be entered without sending it through chat or the network:
+
+```powershell
+$env:WORKBENCH_POSTGRES_DSN = "postgresql://..."
+powershell -NoProfile -ExecutionPolicy Bypass `
+  -File .\deploy\android-probe\initialize-scheduled-backup.ps1
+```
+
+The task runs daily at `03:00` while the Windows user is logged on. The passphrase and DSN
+are stored only as current-user DPAPI-protected runtime files under D drive; the task log is
+`backup-scheduled.log`. The user must still retain an independent recoverable copy of the
+passphrase outside this PC.
+
+## Alertmanager notifications
+
+`alert-receiver.py` listens on TCP `19094` and accepts authenticated `POST` requests only at
+`/alerts`. Copy the same random 32-byte hex token to:
+
+- PC runtime file:
+  `D:\highwall-runtime\platform-lab\alertmanager\phone-webhook-token`
+- Termux private file: `~/.highwall/alert-receiver.token` with mode `600`
+
+Install `alert-receiver.py` in `~/.highwall` and create `~/.highwall/enable-alerts`.
+`job-start-highwall.sh` acquires a receiver lock and starts it when needed. Notifications
+contain only alert names, severity labels and firing/resolved status; raw annotations and
+event payloads are not sent to Android notifications. If Termux notification delivery fails,
+the receiver returns HTTP 503 so Alertmanager retries.
+
+The PC lab reads the phone address from `deploy/platform-lab/.env`:
+
+```text
+HIGHWALL_PHONE_ADDRESS=192.168.2.5
+```
+
+Alertmanager resolves `highwall-phone` to that address and sends resolved notifications too.
+The token file is mounted from the D-drive runtime directory and must not be committed.
 
 ## Behavior
 
