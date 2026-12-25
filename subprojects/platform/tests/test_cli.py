@@ -9,7 +9,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from highwall_platform.cli import _load_token, _validate_listen_address, main
 from highwall_platform.collector import CollectorConfig, CollectorServer
@@ -363,6 +363,72 @@ class CliTests(unittest.TestCase):
                 ]
             )
         self.assertEqual(status, 1)
+
+    def test_connect_source_can_use_clickhouse_sink(self) -> None:
+        source = self.directory / "idp-clickhouse.jsonl"
+        source.write_text(
+            json.dumps(
+                {
+                    "source_event_id": "idp-clickhouse-1",
+                    "observed_at": _now_timestamp(),
+                    "event_type": "authentication",
+                    "result": "failed",
+                    "subject_id": "user-clickhouse",
+                    "source_ip": "203.0.113.13",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        state_database = self.directory / "clickhouse-state.sqlite3"
+        sink = MagicMock()
+        sink.put_many.return_value = (1, 0)
+        with patch.dict(os.environ, {"TEST_CLICKHOUSE_PASSWORD": "test-secret"}, clear=False):
+            with patch(
+                "highwall_platform.cli.ClickHouseEventSink",
+                return_value=sink,
+            ) as constructor:
+                stdout = io.StringIO()
+                with redirect_stdout(stdout):
+                    status = main(
+                        [
+                            "connect-source",
+                            "--source-type",
+                            "idp",
+                            "--input",
+                            str(source),
+                            "--tenant-id",
+                            "tenant_demo",
+                            "--source-id",
+                            "idp-clickhouse",
+                            "--state-database",
+                            str(state_database),
+                            "--start-at",
+                            "beginning",
+                            "--event-store",
+                            "clickhouse",
+                            "--clickhouse-url",
+                            "http://127.0.0.1:18124",
+                            "--clickhouse-database",
+                            "highwall",
+                            "--clickhouse-user",
+                            "collector",
+                            "--clickhouse-password-env",
+                            "TEST_CLICKHOUSE_PASSWORD",
+                            "--clickhouse-allow-insecure-http",
+                            "--once",
+                        ]
+                    )
+        self.assertEqual(status, 0)
+        self.assertIn('"accepted":1', stdout.getvalue())
+        config = constructor.call_args.args[0]
+        self.assertEqual(config.endpoint, "http://127.0.0.1:18124")
+        self.assertEqual(config.database, "highwall")
+        self.assertEqual(config.user, "collector")
+        self.assertEqual(config.password, "test-secret")
+        self.assertTrue(config.allow_insecure_http)
+        sink.put_many.assert_called_once()
+        sink.close.assert_called_once()
 
     def test_run_connectors_once_uses_manifest(self) -> None:
         source = self.directory / "idp-runtime.jsonl"

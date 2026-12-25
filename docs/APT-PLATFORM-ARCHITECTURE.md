@@ -6,7 +6,7 @@
 - 现有产品关系：HighWall Edge 是平台内置的入口数据面和执法点，不是完整平台本身。
 - 非承诺：本文不表示 APT 平台已经实现、已经覆盖全部 ATT&CK 技术或已经通过生产准入。
 
-> 当前代码位于 [`../subprojects/platform`](../subprojects/platform/README.md)，已实现事件契约、HighWall 审计归一化、可重启审计跟随与轮转感知、批量投递、SQLite 本地事件存储、ClickHouse 生产遥测适配器、可选 Kafka/Redpanda 事件总线、可选 PostgreSQL 实体图谱、查询/回放服务、JSON 采集入口、M2.1 声明式检测与案件草案关联、M2.3 IdP/EDR/网络/云审计 canonical adapters、M2.4 JSONL connector、M2.5 源健康状态、M2.6 多源运行监管、M2.7 受限 HTTP pull、M3.1-M3.9 Campaign 关联/调查/情报/漏洞/比较/生命周期、M4.1 响应动作目录与策略校验和 M4.2 响应计划预览/创建，以及 APT Workbench 的案件、同事务审计和类型化响应动作网关。双人审批、break-glass、自动回滚、厂商专用连接器和真实响应适配器仍未实现。
+> 当前代码位于 [`../subprojects/platform`](../subprojects/platform/README.md)，已实现事件契约、HighWall 审计归一化、可重启审计跟随与轮转感知、批量投递、SQLite 本地事件存储、ClickHouse 生产遥测适配器、可选 Kafka/Redpanda 事件总线、可选 PostgreSQL 实体图谱、查询/回放服务、JSON 采集入口、M2.1 声明式检测与案件草案关联、M2.3 IdP/EDR/网络/云审计 canonical adapters、M2.4 JSONL connector、M2.5 源健康状态、M2.6 多源运行监管、M2.7 受限 HTTP pull、canonical connector 可选直接写 ClickHouse、M3.1-M3.9 Campaign 关联/调查/情报/漏洞/比较/生命周期、M4.1 响应动作目录与策略校验和 M4.2 响应计划预览/创建，以及 APT Workbench 的案件、同事务审计和类型化响应动作网关。双人审批、break-glass、自动回滚、厂商专用连接器和真实响应适配器仍未实现。
 
 ## 1. 结论
 
@@ -96,6 +96,14 @@ v1 的完整定义：
 - 配置、规则、策略和数据 schema 都支持离线导入、版本检查和回滚。
 - 每个检测结果至少给出规则 ID、技术 ID、证据摘要和处置建议。
 - 所有响应动作都可撤销或有明确不可逆标记。
+
+### 3.6 模块独立与厂商兼容
+
+- 传感器、连接器、采集网关、存储、检测和响应适配器必须能够独立安装、停用和卸载。
+- 厂商主机上的采集器不得依赖或顺带安装整套平台、数据库、消息总线和控制台。
+- 核心不可达或模块失败不得阻塞厂商服务、占用其端口或造成本地磁盘无界增长。
+- 每个模块必须声明资源上限、缓冲策略、支持平台、所需权限和不可用后果。
+- 详细要求与验收矩阵见 [APT-MODULAR-COMPATIBILITY.md](APT-MODULAR-COMPATIBILITY.md)。
 
 ## 4. 参考架构
 
@@ -412,6 +420,7 @@ v1 的完整定义：
 - [APT-M1-SERVICE-BOUNDARIES.md](APT-M1-SERVICE-BOUNDARIES.md)
 - [APT-WORKBENCH-REQUIREMENTS.md](APT-WORKBENCH-REQUIREMENTS.md)
 - [APT-WORKBENCH-IMPLEMENTATION-SPEC.md](APT-WORKBENCH-IMPLEMENTATION-SPEC.md)
+- [APT-MODULAR-COMPATIBILITY.md](APT-MODULAR-COMPATIBILITY.md)
 - [THREAT_MODEL.md](THREAT_MODEL.md)
 - [STACK.md](STACK.md)
 - [GUARDRAIL-ARCHITECTURE.md](GUARDRAIL-ARCHITECTURE.md)

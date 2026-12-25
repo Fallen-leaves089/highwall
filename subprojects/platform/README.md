@@ -404,6 +404,27 @@ python -m highwall_platform run-connectors `
   stale/degraded 也视为失败，且只能与 `--once` 使用。
 - `--summary-only` 从 JSON 中移除完整健康对象，避免把源路径写入工单或日志附件。
 
+`connect-source` 和 `run-connectors` 默认写入 SQLite；设置 `--event-store clickhouse` 后可使用
+相同的游标、DLQ、幂等和健康语义直接写入 ClickHouse：
+
+```powershell
+$env:CLICKHOUSE_PASSWORD = "<secret>"
+python -m highwall_platform run-connectors `
+  --manifest config/connectors.example.json `
+  --state-database .runtime-platform/canonical-source-state.sqlite3 `
+  --event-store clickhouse `
+  --clickhouse-url http://127.0.0.1:18124 `
+  --clickhouse-database highwall `
+  --clickhouse-user highwall `
+  --clickhouse-password-env CLICKHOUSE_PASSWORD `
+  --clickhouse-allow-insecure-http `
+  --once
+```
+
+非回环 ClickHouse 默认仍要求 HTTPS；`--clickhouse-allow-insecure-http` 只用于受信任本地 lab。
+Windows 独立进程快照传感器见
+[`../../deploy/windows-sensor/README.md`](../../deploy/windows-sensor/README.md)。
+
 ### M2.7 受限 HTTP Pull
 
 ```powershell

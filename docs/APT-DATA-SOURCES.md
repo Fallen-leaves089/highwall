@@ -1,6 +1,6 @@
 # HighWall APT 平台数据源清单
 
-- 状态：M2.3 canonical 适配层、M2.4 JSONL connector、M2.5 source health、M2.6 多源运行监管和 M2.7 受限 HTTP pull 已实现；厂商专用分页映射、真实凭据和 HA 调度仍未实现。
+- 状态：M2.3 canonical 适配层、M2.4 JSONL connector、M2.5 source health、M2.6 多源运行监管和 M2.7 受限 HTTP pull 已实现；M6.1 已用本机 Windows 进程快照传感器验证 `canonical EDR JSONL -> ClickHouse -> Workbench query`。厂商专用分页映射、真实凭据和 HA 调度仍未实现。
 - 目的：定义 APT Platform v1 的数据源范围、优先级、归一化要求、健康检查和接入验收。
 - 原则：完整平台不等于所有传感器自研；可以自建 HighWall Edge，同时通过受控连接器集成 EDR、IdP、网络、邮件和云审计。
 

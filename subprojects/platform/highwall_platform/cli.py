@@ -12,8 +12,9 @@ import secrets
 import stat
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Sequence
+from typing import Iterator, Sequence
 
 from . import __version__
 from .bus import EventBus, EventBusError
@@ -252,6 +253,7 @@ def _build_parser() -> argparse.ArgumentParser:
     connect.add_argument("--max-bytes-per-poll", type=int, default=1024 * 1024)
     connect.add_argument("--max-line-bytes", type=int, default=256 * 1024)
     connect.add_argument("--poll-interval", type=float, default=5.0)
+    _add_connector_sink_arguments(connect)
     connect.add_argument("--once", action="store_true")
 
     source_status = subparsers.add_parser(
@@ -285,6 +287,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run_connectors.add_argument("--lease-ttl", type=int, default=120)
     run_connectors.add_argument("--json", action="store_true")
     run_connectors.add_argument("--summary-only", action="store_true")
+    _add_connector_sink_arguments(run_connectors)
 
     pull_http = subparsers.add_parser(
         "pull-http",
@@ -341,6 +344,43 @@ def _add_identity_arguments(parser: argparse.ArgumentParser, *, include_asset: b
     parser.add_argument("--source-id", required=True)
     if include_asset:
         parser.add_argument("--asset-id", default="asset_unknown")
+
+
+def _add_connector_sink_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--event-store", choices=("sqlite", "clickhouse"), default="sqlite")
+    parser.add_argument("--clickhouse-url", default="http://127.0.0.1:8123")
+    parser.add_argument("--clickhouse-database", default="highwall")
+    parser.add_argument("--clickhouse-table", default="events")
+    parser.add_argument("--clickhouse-user", default="default")
+    parser.add_argument("--clickhouse-password-env", default="CLICKHOUSE_PASSWORD")
+    parser.add_argument("--clickhouse-ttl-days", type=int, default=90)
+    parser.add_argument("--clickhouse-allow-insecure-http", action="store_true")
+    parser.add_argument("--no-clickhouse-schema", action="store_true")
+
+
+@contextmanager
+def _open_connector_event_store(args: argparse.Namespace) -> Iterator[EventSink]:
+    if args.event_store == "clickhouse":
+        password = _load_optional_secret(args.clickhouse_password_env)
+        clickhouse_store = ClickHouseEventSink(
+            ClickHouseConfig(
+                endpoint=args.clickhouse_url,
+                database=args.clickhouse_database,
+                table=args.clickhouse_table,
+                user=args.clickhouse_user,
+                password=password,
+                ttl_days=args.clickhouse_ttl_days,
+                ensure_schema=not args.no_clickhouse_schema,
+                allow_insecure_http=args.clickhouse_allow_insecure_http,
+            )
+        )
+        try:
+            yield clickhouse_store
+        finally:
+            clickhouse_store.close()
+        return
+    with EventStore(args.database) as sqlite_store:
+        yield sqlite_store
 
 
 def _serve(args: argparse.Namespace) -> int:
@@ -702,7 +742,7 @@ def _list_campaigns(args: argparse.Namespace) -> int:
 
 
 def _connect_source(args: argparse.Namespace) -> int:
-    with SQLiteStateStore(args.state_database) as state, EventStore(args.database) as event_store:
+    with SQLiteStateStore(args.state_database) as state, _open_connector_event_store(args) as event_store:
         connector = CanonicalJsonlConnector(
             args.input,
             source_type=args.source_type,
@@ -861,7 +901,7 @@ def _run_connectors(args: argparse.Namespace) -> int:
     if args.fail_on_degraded and not args.once:
         raise ValueError("--fail-on-degraded requires --once")
     manifest = load_connector_manifest(args.manifest)
-    with SQLiteStateStore(args.state_database) as state, EventStore(args.database) as event_store:
+    with SQLiteStateStore(args.state_database) as state, _open_connector_event_store(args) as event_store:
         lease = ConnectorRuntimeLease(
             state,
             manifest,
