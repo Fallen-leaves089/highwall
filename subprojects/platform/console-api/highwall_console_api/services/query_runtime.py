@@ -10,6 +10,7 @@ from concurrent.futures import TimeoutError as FutureTimeoutError
 from typing import TypeVar
 
 from ..errors import DependencyFailure
+from ..metrics import record_query_rejection
 
 LOGGER = logging.getLogger("highwall_console_api")
 
@@ -20,8 +21,8 @@ ResultT = TypeVar("ResultT")
 _QUERY_WORKERS = 4
 
 #: Admission budget: running plus queued queries. The slot is released by the
-#: worker when the adapter call finishes, so a blocked adapter keeps its slot
-#: and the outstanding work stays bounded.
+#: future completion callback, so completion, failure and queued cancellation
+#: each return exactly one slot while blocked adapters stay bounded.
 _QUERY_MAX_PENDING = 8
 _QUERY_SLOTS = threading.BoundedSemaphore(_QUERY_MAX_PENDING)
 
@@ -57,6 +58,7 @@ def run_bounded_query(
             "query capacity exhausted: %s pending queries are already running",
             _QUERY_MAX_PENDING,
         )
+        record_query_rejection("capacity")
         raise DependencyFailure(
             "The query service is at capacity. Retry in a moment.",
             code="query_capacity",
@@ -69,6 +71,7 @@ def run_bounded_query(
         future = _QUERY_EXECUTOR.submit(task)
     except RuntimeError as exc:
         _QUERY_SLOTS.release()
+        record_query_rejection("capacity")
         raise DependencyFailure(
             "The query service is not accepting work right now.",
             code="query_capacity",
@@ -81,6 +84,7 @@ def run_bounded_query(
     except FutureTimeoutError as exc:
         future.cancel()
         LOGGER.warning("query exceeded its time budget and was abandoned")
+        record_query_rejection("timeout")
         raise DependencyFailure(
             "The query exceeded its time budget. Narrow the filters and retry.",
             code="query_timeout",

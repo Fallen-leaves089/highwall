@@ -31,6 +31,8 @@ from .routers import detections as detections_router
 from .routers import entities as entities_router
 from .routers import health as health_router
 from .routers import hunt as hunt_router
+from .routers import metrics as metrics_router
+from .routers import probes as probes_router
 from .routers import session as session_router
 from .static_files import SpaStaticFiles
 
@@ -97,6 +99,8 @@ def create_app(
 
     register_exception_handlers(app)
 
+    app.include_router(probes_router.router)
+    app.include_router(metrics_router.router)
     app.include_router(session_router.router, prefix="/api/v1")
     app.include_router(health_router.router, prefix="/api/v1")
     app.include_router(cases_router.router, prefix="/api/v1")

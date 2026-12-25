@@ -63,6 +63,7 @@ class Settings:
     clickhouse_user: str = "default"
     clickhouse_password: str = field(default="", repr=False)
     clickhouse_timeout_seconds: float = 10.0
+    clickhouse_allow_insecure_http: bool = False
     postgres_dsn: str = field(default="", repr=False)
     audit_dsn: str = field(default="", repr=False)
     postgres_statement_timeout_ms: int = 10_000
@@ -130,6 +131,12 @@ class Settings:
             env.get("WORKBENCH_CLICKHOUSE_TIMEOUT_SECONDS") or "10",
             "WORKBENCH_CLICKHOUSE_TIMEOUT_SECONDS",
         )
+        clickhouse_allow_insecure_http = (
+            (env.get("WORKBENCH_CLICKHOUSE_ALLOW_INSECURE_HTTP") or "false")
+            .strip()
+            .lower()
+            in {"1", "true", "yes", "on"}
+        )
         postgres_dsn = (env.get("WORKBENCH_POSTGRES_DSN") or env.get("HIGHWALL_POSTGRES_DSN") or "").strip()
         audit_dsn = (env.get("WORKBENCH_AUDIT_DSN") or postgres_dsn).strip()
         postgres_statement_timeout_ms = _parse_int(
@@ -193,6 +200,7 @@ class Settings:
             clickhouse_user=clickhouse_user,
             clickhouse_password=clickhouse_password,
             clickhouse_timeout_seconds=clickhouse_timeout_seconds,
+            clickhouse_allow_insecure_http=clickhouse_allow_insecure_http,
             postgres_dsn=postgres_dsn,
             audit_dsn=audit_dsn,
             postgres_statement_timeout_ms=postgres_statement_timeout_ms,

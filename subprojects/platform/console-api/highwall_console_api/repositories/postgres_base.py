@@ -5,9 +5,8 @@ from __future__ import annotations
 import threading
 from typing import Any, Mapping
 
-from ..audit_postgres import AUDIT_SCHEMA_STATEMENTS
 from ..errors import DependencyFailure
-from .postgres_schema import CONTROL_SCHEMA_STATEMENTS
+from ..migrations import apply_postgres_migrations
 from .postgres_sql import _load_psycopg
 
 
@@ -75,10 +74,10 @@ class PostgresControlBase:
 
     def _ensure_schema(self) -> None:
         try:
-            with self._connection.transaction():
-                with self._connection.cursor() as cursor:
-                    for statement in (*CONTROL_SCHEMA_STATEMENTS, *AUDIT_SCHEMA_STATEMENTS):
-                        cursor.execute(statement)
+            apply_postgres_migrations(
+                self._connection,
+                components=("control", "audit"),
+            )
         except Exception as exc:
             raise ControlStoreError("cannot create PostgreSQL workbench schema") from exc
 

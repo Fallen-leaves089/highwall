@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from .query import EventFilter
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+_BACKUP_PATH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}(?:/[A-Za-z0-9][A-Za-z0-9_.-]{0,127})*$")
 _MAX_RESPONSE_BYTES = 1024 * 1024
 _USE_CONFIG_DATABASE = object()
 
@@ -41,12 +42,16 @@ class ClickHouseConfig:
     max_body_bytes: int = 16 * 1024 * 1024
     ttl_days: int = 90
     ensure_schema: bool = True
+    allow_insecure_http: bool = False
     endpoint_scheme: str = field(init=False, repr=False)
     endpoint_host: str = field(init=False, repr=False)
     endpoint_port: int | None = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        parsed = _parse_endpoint(self.endpoint)
+        parsed = _parse_endpoint(
+            self.endpoint,
+            allow_insecure_http=self.allow_insecure_http,
+        )
         for name, value in (("database", self.database), ("table", self.table)):
             if not isinstance(value, str) or not _IDENTIFIER_RE.fullmatch(value):
                 raise ValueError(f"{name} must be a safe ClickHouse identifier")
@@ -195,6 +200,39 @@ class ClickHouseEventSink:
     def close(self) -> None:
         return None
 
+    def backup_to_disk(self, disk: str, backup_path: str) -> str:
+        """Create one native ClickHouse backup on a configured backup disk."""
+
+        self._validate_backup_target(disk, backup_path)
+        response = self._execute(
+            f"BACKUP TABLE {self._qualified_table()} "
+            f"TO Disk('{disk}', '{backup_path}')"
+        )
+        return response.decode("utf-8", errors="replace").strip()
+
+    def restore_from_disk(
+        self,
+        disk: str,
+        backup_path: str,
+        *,
+        allow_non_empty: bool = False,
+    ) -> str:
+        """Restore a native ClickHouse backup into this configured table."""
+
+        self._validate_backup_target(disk, backup_path)
+        settings = " SETTINGS allow_non_empty_tables=1" if allow_non_empty else ""
+        response = self._execute(
+            f"RESTORE TABLE {self._qualified_table()} "
+            f"FROM Disk('{disk}', '{backup_path}'){settings}"
+        )
+        return response.decode("utf-8", errors="replace").strip()
+
+    def _validate_backup_target(self, disk: str, backup_path: str) -> None:
+        if not _IDENTIFIER_RE.fullmatch(disk):
+            raise ValueError("ClickHouse backup disk must be a safe identifier")
+        if not _BACKUP_PATH_RE.fullmatch(backup_path) or ".." in backup_path.split("/"):
+            raise ValueError("ClickHouse backup path is invalid")
+
     def _schema_sql(self) -> str:
         ttl = ""
         if self.config.ttl_days:
@@ -314,7 +352,11 @@ def _clickhouse_timestamp(value: str) -> _ClickHouseTimestamp:
     )
 
 
-def _parse_endpoint(endpoint: str) -> tuple[str, str, int | None]:
+def _parse_endpoint(
+    endpoint: str,
+    *,
+    allow_insecure_http: bool = False,
+) -> tuple[str, str, int | None]:
     if not isinstance(endpoint, str) or not endpoint:
         raise ValueError("ClickHouse endpoint must be a non-empty URL")
     parsed = urllib.parse.urlsplit(endpoint)
@@ -328,7 +370,7 @@ def _parse_endpoint(endpoint: str) -> tuple[str, str, int | None]:
         port = parsed.port
     except ValueError as exc:
         raise ValueError("ClickHouse endpoint contains an invalid port") from exc
-    if parsed.scheme == "http":
+    if parsed.scheme == "http" and not allow_insecure_http:
         host = parsed.hostname.casefold()
         if host != "localhost":
             try:

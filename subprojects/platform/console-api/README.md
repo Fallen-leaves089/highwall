@@ -114,6 +114,8 @@ query outside that scope is refused with `tenant_not_allowed` (403).
 
 | Method | Path | Purpose |
 |---|---|---|
+| `GET` | `/healthz/live` | process liveness probe; requires no identity or storage |
+| `GET` | `/healthz/ready` | dependency readiness probe; returns 503 until required live dependencies are available |
 | `GET` | `/api/v1/session` | mode, active role and the resource budgets |
 | `GET` | `/api/v1/health` | API state plus every monitored component |
 | `GET` | `/api/v1/cases` | case queue, filter by severity, status, owner, text and time |
@@ -226,6 +228,103 @@ by `GET /api/v1/session` and by the health endpoint.
 - A real replay is refused unless a replay executor is wired in. The endpoint never reports
   a replay that did not happen, and the refusal is audited as `replay.refused`.
 
+## PostgreSQL migrations
+
+Live mode applies the versioned Workbench migration catalog during startup. An operator can
+also run the same idempotent entry explicitly before a deployment:
+
+```powershell
+$env:WORKBENCH_POSTGRES_DSN = "postgresql://..."
+python -m highwall_console_api --migrate-postgres
+```
+
+The `workbench_schema_migrations` ledger records each `component`, version and SQL checksum.
+Transactions use a PostgreSQL advisory lock so concurrent instances apply each migration once.
+An existing unversioned Workbench schema is adopted without deleting rows. A checksum mismatch
+or failed migration rolls back the pending migration batch and fails startup instead of
+continuing with divergent storage.
+
+`/healthz/live` reports only whether the process can serve HTTP. `/healthz/ready` is always
+ready in demo mode; in live mode it returns 503 when a required dependency is broken,
+disabled or does not report health. The detailed business view at `/api/v1/health` is
+unchanged.
+
+### Control-plane backup and restore
+
+The PostgreSQL control plane has a portable logical backup containing only the allowlisted
+Workbench tables and migration ledger:
+
+```powershell
+python -m highwall_console_api --backup-postgres C:\protected-backups\workbench.json.gz
+
+python -m highwall_console_api --restore-postgres C:\protected-backups\workbench.json.gz `
+  --confirm-restore --replace-existing
+```
+
+Every backup has a companion `.sha256` file. Restore verifies the checksum, service migration
+catalog and row shapes before changing the target. Locked table replacement runs in one
+transaction; restore refuses non-empty target tables unless `--replace-existing` is supplied,
+and a failed insert rolls back all changes.
+
+Backups contain response plans and audit records. Store them in a protected location with
+restricted access. The logical archive provides corruption detection, not encryption; backup
+storage encryption and off-host replication remain deployment responsibilities.
+
+SQLite state stores use the SQLite online backup API, so WAL snapshots include committed data
+without stopping the writer:
+
+```powershell
+python -m highwall_console_api --backup-sqlite C:\state\detection.sqlite3 C:\protected\detection.sqlite3
+python -m highwall_console_api --restore-sqlite C:\protected\detection.sqlite3 C:\state\detection.sqlite3 `
+  --confirm-restore --replace-existing
+```
+
+Restore verifies the companion checksum and `PRAGMA integrity_check`, writes a temporary
+database, and replaces the target only after verification. Active or stale `-wal`/`-shm`
+files block replacement; stop writers and checkpoint before restore.
+
+ClickHouse uses the server-side native backup engine. The server must define an allowed backup
+disk; the example configuration is:
+
+```xml
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <backups><type>local</type><path>/var/lib/clickhouse/backups/</path></backups>
+    </disks>
+  </storage_configuration>
+  <backups><allowed_disk>backups</allowed_disk></backups>
+</clickhouse>
+```
+
+With `WORKBENCH_CLICKHOUSE_URL`, database, user and password configured:
+
+```powershell
+python -m highwall_console_api --backup-clickhouse backups platform/2026-12-22
+python -m highwall_console_api --restore-clickhouse backups platform/2026-12-22 `
+  --confirm-restore --replace-existing
+```
+
+The real deployment should point the `backups` disk at encrypted object storage with
+versioning or object lock. The native backup engine owns archive metadata and integrity.
+Plain HTTP ClickHouse endpoints are rejected by default. Only a trusted local lab may set
+`WORKBENCH_CLICKHOUSE_ALLOW_INSECURE_HTTP=true`; production endpoints must use HTTPS.
+
+## Metrics and SLOs
+
+`GET /metrics` exposes Prometheus text without authentication and is excluded from the API
+OpenAPI contract. It provides:
+
+- console HTTP request, error, in-flight and duration histogram metrics;
+- query rejection counters by `capacity` and `timeout`;
+- current query admission limit and available slots;
+- process uptime.
+
+The initial SLI/SLO and alert definitions are in
+[`docs/APT-M5-PRODUCTION-SLO.md`](../../../docs/APT-M5-PRODUCTION-SLO.md). External metrics for
+connector lag, detection latency, backup freshness and host/database HA remain deployment
+integration work and must not be represented as already collected.
+
 ## Verification
 
 ```powershell
@@ -236,7 +335,7 @@ python -m mypy highwall_console_api
 
 # Optional real PostgreSQL atomic-audit regression
 $env:WORKBENCH_TEST_POSTGRES_DSN = "postgresql://..."
-python -m unittest tests.test_atomic_audit_postgres -v
+python -m unittest tests.test_migrations_postgres tests.test_postgres_backup tests.test_atomic_audit_postgres -v
 ```
 
 The demo fixtures are generated and reproducible:

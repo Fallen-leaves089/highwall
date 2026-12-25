@@ -125,6 +125,45 @@ class ClickHouseTests(unittest.TestCase):
         self.assertTrue(sink.put(_event()))
         self.assertIn("INSERT INTO highwall.events", _ClickHouseHandler.requests[-1]["query"])
 
+    def test_native_backup_and_restore_commands(self) -> None:
+        sink = ClickHouseEventSink(
+            ClickHouseConfig(
+                endpoint=self.url,
+                database="highwall",
+                table="events",
+                ensure_schema=False,
+            )
+        )
+
+        sink.backup_to_disk("backups", "workbench/2026-12-22")
+        backup_query = str(_ClickHouseHandler.requests[-1]["query"])
+        self.assertEqual(
+            backup_query,
+            "BACKUP TABLE highwall.events TO Disk('backups', 'workbench/2026-12-22')",
+        )
+
+        sink.restore_from_disk("backups", "workbench/2026-12-22")
+        restore_query = str(_ClickHouseHandler.requests[-1]["query"])
+        self.assertEqual(
+            restore_query,
+            "RESTORE TABLE highwall.events FROM Disk('backups', 'workbench/2026-12-22')",
+        )
+
+        sink.restore_from_disk(
+            "backups",
+            "workbench/2026-12-22",
+            allow_non_empty=True,
+        )
+        self.assertTrue(
+            str(_ClickHouseHandler.requests[-1]["query"]).endswith(
+                "SETTINGS allow_non_empty_tables=1"
+            )
+        )
+        with self.assertRaisesRegex(ValueError, "disk"):
+            sink.backup_to_disk("bad-disk", "workbench/backup")
+        with self.assertRaisesRegex(ValueError, "path"):
+            sink.backup_to_disk("backups", "../escape")
+
     def test_invalid_health_response_is_rejected(self) -> None:
         _ClickHouseHandler.select_payload = b'{"event_count":"bad","latest_observed_at":1}\n'
         sink = ClickHouseEventSink(ClickHouseConfig(endpoint=self.url, ensure_schema=False))
@@ -168,6 +207,10 @@ class ClickHouseTests(unittest.TestCase):
     def test_configuration_validation(self) -> None:
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             ClickHouseConfig(endpoint="http://clickhouse.example.test")
+        ClickHouseConfig(
+            endpoint="http://clickhouse.example.test",
+            allow_insecure_http=True,
+        )
         with self.assertRaisesRegex(ValueError, "credentials"):
             ClickHouseConfig(endpoint="https://user:pass@clickhouse.example.test")
         with self.assertRaisesRegex(ValueError, "identifier"):

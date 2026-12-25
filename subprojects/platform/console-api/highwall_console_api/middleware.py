@@ -5,10 +5,12 @@ from __future__ import annotations
 import logging
 import re
 import secrets
+import time
 
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .metrics import METRICS
 from .redaction import redact_text
 
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -82,6 +84,9 @@ class RequestContextMiddleware:
             await self._app(scope, receive, send)
             return
 
+        started = time.monotonic()
+        METRICS.request_started()
+        finished = False
         headers = {
             key.decode("latin-1").lower(): value.decode("latin-1")
             for key, value in scope.get("headers", [])
@@ -95,7 +100,14 @@ class RequestContextMiddleware:
         scope.setdefault("state", {})["request_id"] = request_id
 
         async def send_wrapper(message: Message) -> None:
+            nonlocal finished
             if message["type"] == "http.response.start":
+                if not finished:
+                    METRICS.request_finished(
+                        int(message["status"]),
+                        time.monotonic() - started,
+                    )
+                    finished = True
                 raw_headers = list(message.get("headers", []))
                 raw_headers.append((b"x-request-id", request_id.encode("ascii")))
                 for name, value in SECURITY_HEADERS.items():
@@ -103,7 +115,17 @@ class RequestContextMiddleware:
                 message = {**message, "headers": raw_headers}
             await send(message)
 
-        await self._app(scope, receive, send_wrapper)
+        try:
+            await self._app(scope, receive, send_wrapper)
+        except BaseException:
+            if not finished:
+                METRICS.request_finished(500, time.monotonic() - started)
+                finished = True
+            raise
+        finally:
+            if not finished:
+                METRICS.request_finished(200, time.monotonic() - started)
+                finished = True
 
 
 class BodySizeLimitMiddleware:

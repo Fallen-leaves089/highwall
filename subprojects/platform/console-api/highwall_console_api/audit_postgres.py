@@ -160,10 +160,9 @@ class PostgresAuditLog:
 
     def _ensure_schema(self) -> None:
         try:
-            with self._connection.transaction():
-                with self._connection.cursor() as cursor:
-                    for statement in AUDIT_SCHEMA_STATEMENTS:
-                        cursor.execute(statement)
+            from .migrations import apply_postgres_migrations
+
+            apply_postgres_migrations(self._connection, components=("audit",))
         except Exception as exc:
             raise AuditStoreError("cannot create PostgreSQL audit schema") from exc
 

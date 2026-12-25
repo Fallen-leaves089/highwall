@@ -1,0 +1,16 @@
+<clickhouse>
+  <storage_configuration>
+    <disks>
+      <backups>
+        <type>local</type>
+        <path>/var/lib/clickhouse/backups/</path>
+      </backups>
+    </disks>
+  </storage_configuration>
+  <backups>
+    <allowed_disk>backups</allowed_disk>
+    <allowed_disk_types>
+      <disk_type>local</disk_type>
+    </allowed_disk_types>
+  </backups>
+</clickhouse>

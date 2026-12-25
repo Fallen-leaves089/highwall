@@ -112,6 +112,7 @@ def build_live_workbench_repository(settings: Settings) -> LiveWorkbenchReposito
                 user=settings.clickhouse_user,
                 password=settings.clickhouse_password,
                 timeout_seconds=settings.clickhouse_timeout_seconds,
+                allow_insecure_http=settings.clickhouse_allow_insecure_http,
                 ensure_schema=True,
             )
         )
