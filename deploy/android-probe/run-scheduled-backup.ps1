@@ -26,6 +26,7 @@ try {
     $output = & (Join-Path $PSScriptRoot "push-control-backup.ps1") `
         -RuntimeRoot $RuntimeRoot `
         -PostgresDsn $dsnText `
+        -LocalOnly `
         -Passphrase $passphrase 2>&1
     $timestamp = (Get-Date).ToUniversalTime().ToString("o")
     Add-Content -LiteralPath $logFile -Value "$timestamp result=success $($output -join ' ')" -Encoding utf8

@@ -423,7 +423,9 @@ python -m highwall_platform run-connectors `
 
 非回环 ClickHouse 默认仍要求 HTTPS；`--clickhouse-allow-insecure-http` 只用于受信任本地 lab。
 Windows 独立进程快照传感器见
-[`../../deploy/windows-sensor/README.md`](../../deploy/windows-sensor/README.md)。
+[`../../deploy/windows-sensor/README.md`](../../deploy/windows-sensor/README.md)；Linux
+`/proc` 传感器见
+[`../../deploy/linux-sensor/README.md`](../../deploy/linux-sensor/README.md)。
 
 ### M2.7 受限 HTTP Pull
 

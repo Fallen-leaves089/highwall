@@ -90,6 +90,8 @@ The PC pushes only encrypted control-plane backups to the phone's app-private
 $env:WORKBENCH_POSTGRES_DSN = "postgresql://..."
 & .\deploy\android-probe\push-control-backup.ps1
 
+& .\deploy\android-probe\sync-control-backups.ps1
+
 & .\deploy\android-probe\restore-control-backup.ps1 `
   -BackupName control-20261225-144030.hwbackup
 ```
@@ -114,8 +116,12 @@ powershell -NoProfile -ExecutionPolicy Bypass `
   -File .\deploy\android-probe\initialize-scheduled-backup.ps1
 ```
 
-The task runs daily at `03:00` while the Windows user is logged on. The passphrase and DSN
-are stored only as current-user DPAPI-protected runtime files under D drive; the task log is
+The task runs daily at `03:00` while the Windows user is logged on and creates an encrypted
+local backup without requiring the phone to be reachable. Run `sync-control-backups.ps1`
+when the phone is next on the trusted network; it transfers the newest local encrypted
+files, verifies SHA-256, sets mode `600` and applies phone-side retention. A phone being
+offline never invalidates the nightly local backup. The passphrase and DSN are stored only
+as current-user DPAPI-protected runtime files under D drive; the task log is
 `backup-scheduled.log`. The user must still retain an independent recoverable copy of the
 passphrase outside this PC.
 
@@ -146,6 +152,8 @@ The token file is mounted from the D-drive runtime directory and must not be com
 ## Behavior
 
 - Probe `GET /healthz/ready` every 30 seconds with a 5 second timeout.
+- When `TRUSTED_SUBNET_PREFIX` is configured, pause without alerting whenever `wlan0` is
+  outside that subnet; a phone taken to another network must not report a false outage.
 - Hold an exclusive probe lock so boot, JobScheduler and manual starts cannot create
   duplicate probes or notifications.
 - Alert after 3 consecutive non-200 or transport failures.

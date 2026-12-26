@@ -65,7 +65,7 @@ Register-ScheduledTask `
     -Action $action `
     -Trigger $trigger `
     -Principal $principal `
-    -Description "Push an encrypted HighWall control-plane backup to the Android phone." `
+    -Description "Create a local encrypted HighWall backup; phone sync runs separately." `
     -Force | Out-Null
 
 & $runner -RuntimeRoot $RuntimeRoot

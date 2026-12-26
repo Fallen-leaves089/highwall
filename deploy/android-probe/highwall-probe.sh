@@ -16,6 +16,7 @@ fi
 : "${INTERVAL_SECONDS:=30}"
 : "${TIMEOUT_SECONDS:=5}"
 : "${FAILURE_THRESHOLD:=3}"
+: "${TRUSTED_SUBNET_PREFIX:=}"
 : "${LOG_FILE:=$HOME/.highwall/probe.log}"
 : "${STATUS_FILE:=$HOME/.highwall/status}"
 
@@ -57,6 +58,14 @@ write_status() {
     mv "$temporary" "$STATUS_FILE"
 }
 
+network_is_trusted() {
+    if [ -z "$TRUSTED_SUBNET_PREFIX" ]; then
+        return 0
+    fi
+    /system/bin/ip -4 addr show wlan0 2>/dev/null |
+        grep -F "inet $TRUSTED_SUBNET_PREFIX" >/dev/null 2>&1
+}
+
 if [ -f "$LOG_FILE" ]; then
     log_bytes="$(wc -c < "$LOG_FILE" 8>&- | tr -d ' ' 8>&-)"
     if [ "$log_bytes" -gt 262144 ]; then
@@ -73,6 +82,18 @@ log "probe started endpoint=$ENDPOINT interval=${INTERVAL_SECONDS}s"
 while :; do
     epoch="$(date +%s 8>&-)"
     checked_at="$(date -u +%Y-%m-%dT%H:%M:%SZ 8>&-)"
+    if ! network_is_trusted; then
+        if [ "$state" != "paused" ]; then
+            log "probe paused outside trusted wireless network"
+            state=paused
+            failures=0
+            down_since=0
+        fi
+        http_status="paused"
+        write_status
+        sleep "$INTERVAL_SECONDS" 8>&-
+        continue
+    fi
     http_status="$(curl -sS --max-time "$TIMEOUT_SECONDS" -o /dev/null \
         -w '%{http_code}' "$ENDPOINT" 2>/dev/null 8>&-)" || http_status="000"
     [ -n "$http_status" ] || http_status="000"
@@ -86,6 +107,8 @@ while :; do
                 default
         elif [ "$state" = "degraded" ]; then
             log "recovered before threshold status=200"
+        elif [ "$state" = "paused" ]; then
+            log "probe resumed on trusted wireless network"
         elif [ "$state" = "unknown" ]; then
             log "healthy status=200"
         fi

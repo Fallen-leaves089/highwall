@@ -1,0 +1,19 @@
+{
+  "schema_version": "highwall.connector-manifest.v1",
+  "connectors": [
+    {
+      "connector_id": "linux-process",
+      "source_type": "edr",
+      "tenant_id": "tenant-demo",
+      "source_id": "linux-process",
+      "input": "linux-edr.jsonl",
+      "dead_letter": "linux-edr.dlq",
+      "start_at": "beginning",
+      "enabled": true,
+      "batch_size": 500,
+      "max_bytes_per_poll": 1048576,
+      "max_line_bytes": 262144,
+      "poll_interval_seconds": 10.0
+    }
+  ]
+}

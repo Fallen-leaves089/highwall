@@ -71,6 +71,9 @@
 
 - `deploy/windows-sensor/poll-processes.ps1` 是独立 PowerShell 传感器，不依赖平台运行时，
   只输出 canonical EDR JSONL；ClickHouse 写入是平台侧可选动作。
+- `deploy/linux-sensor/poll-processes.sh` 已在隔离 Ubuntu rootfs 中以非 root 用户
+  验证，只依赖 Bash、`/proc`、awk 和 coreutils；平台侧 ClickHouse 接入通过。证据见
+  [APT-M6-VENDOR-COMPATIBILITY-20261226.md](APT-M6-VENDOR-COMPATIBILITY-20261226.md)。
 - `deploy/android-probe/` 独立提供手机就绪探测和本地告警，不依赖 ClickHouse 或工作台才能工作。
 - `highwall_platform run-connectors --event-store clickhouse` 是核心侧可选后端；默认 SQLite
   参考链路仍可在没有 ClickHouse 的环境中运行。

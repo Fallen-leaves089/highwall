@@ -8,6 +8,7 @@ param(
     [string]$PythonPath = "",
     [ValidateRange(1, 365)]
     [int]$KeepCount = 14,
+    [switch]$LocalOnly,
     [System.Security.SecureString]$Passphrase
 )
 
@@ -121,37 +122,7 @@ try {
         throw "backup encryption failed: $encryptStderr"
     }
 
-    $sshOptions = @(
-        "-i", $keyPath,
-        "-p", [string]$PhonePort,
-        "-o", "BatchMode=yes",
-        "-o", "IdentitiesOnly=yes",
-        "-o", "StrictHostKeyChecking=yes",
-        "-o", "UserKnownHostsFile=$knownHosts",
-        "-o", "ConnectTimeout=5"
-    )
-    & ssh @sshOptions "${PhoneUser}@${phoneAddress}" "mkdir -p highwall-backups && chmod 700 highwall-backups"
-    if ($LASTEXITCODE -ne 0) {
-        throw "cannot prepare remote backup directory"
-    }
-    & scp -i $keyPath -P $PhonePort -o BatchMode=yes -o IdentitiesOnly=yes `
-        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$knownHosts" `
-        $encryptedPath $remoteTarget
-    if ($LASTEXITCODE -ne 0) {
-        throw "encrypted backup transfer failed"
-    }
-
     $localDigest = (Get-FileHash -LiteralPath $encryptedPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $remoteDigestLine = & ssh @sshOptions "${PhoneUser}@${phoneAddress}" `
-        "chmod 600 highwall-backups/$remoteName && sha256sum highwall-backups/$remoteName"
-    if ($LASTEXITCODE -ne 0) {
-        throw "cannot verify remote backup checksum"
-    }
-    $remoteDigest = (($remoteDigestLine -join " ") -split "\s+")[0].ToLowerInvariant()
-    if ($remoteDigest -cne $localDigest) {
-        throw "remote backup checksum mismatch"
-    }
-
     $backupRoot = [System.IO.Path]::GetFullPath($backupDirectory).TrimEnd("\") + "\"
     $localBackups = @(
         Get-ChildItem -LiteralPath $backupDirectory -Filter "control-*.hwbackup" -File |
@@ -164,15 +135,46 @@ try {
         }
         [System.IO.File]::Delete($oldPath)
     }
-    $remoteCleanup = "ls -1t highwall-backups/control-*.hwbackup 2>/dev/null | " +
-        "tail -n +$($KeepCount + 1) | while IFS= read -r path; do " +
-        'if [ -n "$path" ]; then rm -f -- "$path"; fi; done'
-    & ssh @sshOptions "${PhoneUser}@${phoneAddress}" $remoteCleanup
-    if ($LASTEXITCODE -ne 0) {
-        throw "remote backup retention cleanup failed"
+
+    if (-not $LocalOnly) {
+        $sshOptions = @(
+            "-i", $keyPath,
+            "-p", [string]$PhonePort,
+            "-o", "BatchMode=yes",
+            "-o", "IdentitiesOnly=yes",
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", "UserKnownHostsFile=$knownHosts",
+            "-o", "ConnectTimeout=5"
+        )
+        & ssh @sshOptions "${PhoneUser}@${phoneAddress}" "mkdir -p highwall-backups && chmod 700 highwall-backups"
+        if ($LASTEXITCODE -ne 0) {
+            throw "cannot prepare remote backup directory"
+        }
+        & scp -i $keyPath -P $PhonePort -o BatchMode=yes -o IdentitiesOnly=yes `
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$knownHosts" `
+            $encryptedPath $remoteTarget
+        if ($LASTEXITCODE -ne 0) {
+            throw "encrypted backup transfer failed"
+        }
+        $remoteDigestLine = & ssh @sshOptions "${PhoneUser}@${phoneAddress}" `
+            "chmod 600 highwall-backups/$remoteName && sha256sum highwall-backups/$remoteName"
+        if ($LASTEXITCODE -ne 0) {
+            throw "cannot verify remote backup checksum"
+        }
+        $remoteDigest = (($remoteDigestLine -join " ") -split "\s+")[0].ToLowerInvariant()
+        if ($remoteDigest -cne $localDigest) {
+            throw "remote backup checksum mismatch"
+        }
+        $remoteCleanup = "ls -1t highwall-backups/control-*.hwbackup 2>/dev/null | " +
+            "tail -n +$($KeepCount + 1) | while IFS= read -r path; do " +
+            'if [ -n "$path" ]; then rm -f -- "$path"; fi; done'
+        & ssh @sshOptions "${PhoneUser}@${phoneAddress}" $remoteCleanup
+        if ($LASTEXITCODE -ne 0) {
+            throw "remote backup retention cleanup failed"
+        }
     }
 
-    Write-Output "control_backup=passed file=$remoteName sha256=$localDigest"
+    Write-Output "control_backup=passed file=$remoteName sha256=$localDigest local_only=$($LocalOnly.IsPresent)"
 } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($firstPointer)
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($secondPointer)
