@@ -74,6 +74,17 @@ The check covers PowerShell parsing, adapter fields, baseline behavior, a real c
 the event schema, `MaxEvents`, raw command-line non-disclosure, output-cap fail-closed
 behavior, and state non-advancement.
 
+The non-destructive adversary simulation covers live/short-lived discovery, benign registry
+mutation visibility, process bursts, output exhaustion, corrupt state, and release tampering:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\adversary-simulation.ps1 `
+  -ReleasePath .\dist\HighWall.ProcessSensor.ps1
+```
+
+It is an authorized local behavioral test. It does not dump credentials, create real
+persistence, contact external targets, or perform lateral movement.
+
 ## Security Baseline
 
 - Default collection is local-only and creates no listener or outbound connection.

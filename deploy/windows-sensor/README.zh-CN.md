@@ -53,6 +53,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\verify-sensor.ps1
 ```
 
+不产生真实持久化和外部破坏的对抗模拟：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\adversary-simulation.ps1 `
+  -ReleasePath .\dist\HighWall.ProcessSensor.ps1
+```
+
+它覆盖长/短寿命侦察、注册表变更可见性、进程突发、输出耗尽、损坏状态和发布文件篡改；
+不会窃取真实凭据、连接外部目标或实施横向移动。
+
 正式部署还必须满足：签名且不可由运行时账户修改的代码、只读安装目录、独立低权限账户、
 输出/状态 ACL、WDAC/AppLocker 或等价完整性策略、即时采集以及失败/积压/陈旧告警。
 详见 [厂商改造指南](docs/VENDOR-ADAPTATION.md) 和

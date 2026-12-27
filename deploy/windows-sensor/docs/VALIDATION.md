@@ -42,3 +42,18 @@ single-file release artifact on the development Windows host: parser success, ad
 contract, baseline, child-process observation, public fields, raw command-line
 non-disclosure, `MaxEvents=1`, output-cap fail-closed behavior, and unchanged state after a
 refused append.
+
+An ATT&CK-aligned, non-destructive adversary simulation additionally found:
+
+- a long-running discovery process was observed;
+- a short-lived discovery process that exited before polling was missed;
+- a benign registry mutation was not visible beyond the process that made it;
+- a 12-process burst was bounded to 3 records by `MaxEvents`, and a later poll recovered
+  23 pending records;
+- output-cap exhaustion and corrupt state failed closed;
+- external SHA-256 comparison detected release tampering, while runtime code did not
+  self-authenticate.
+
+These findings confirm that snapshot polling is partial visibility. ETW/EDR telemetry,
+registered code integrity, protected ACLs, and prompt central collection are required for
+stronger coverage.
