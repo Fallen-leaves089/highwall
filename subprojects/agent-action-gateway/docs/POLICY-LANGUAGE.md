@@ -45,6 +45,17 @@ Each selector is a non-empty array. Matching is any-pattern-wins:
 Keep patterns narrow. Do not use resource or classification `*` for an allow rule unless the
 tool itself is tightly constrained.
 
+## Local Executor Binding
+
+`evaluate` does not need an executor hash. `execute` requires the matched allow rule to pin
+`executable_sha256` to the SHA-256 of the absolute program path supplied after `--`. The
+gateway validates this binding before writing the audit record and before spawning the
+process.
+
+This binds the program identity, not its argument semantics. Bind only narrow-purpose
+executables. Never bind a general shell, PowerShell, Python, browser, or arbitrary script
+interpreter unless arguments are separately constrained by a stronger broker.
+
 ## Limits and Validation
 
 - policy file: at most 16 MiB;

@@ -101,6 +101,8 @@ pub struct PolicyRule {
     pub data_classifications: Vec<String>,
     #[serde(default)]
     pub max_risk: Option<Risk>,
+    #[serde(default)]
+    pub executable_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -248,6 +250,16 @@ pub fn validate_policy(policy: &Policy) -> Result<(), GatewayError> {
         validate_patterns("rule.resources", &rule.resources)?;
         validate_patterns("rule.destinations", &rule.destinations)?;
         validate_patterns("rule.data_classifications", &rule.data_classifications)?;
+        if let Some(executable_hash) = &rule.executable_sha256 {
+            if executable_hash.len() != 64
+                || !executable_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                return Err(GatewayError::Validation(format!(
+                    "rule {} executable_sha256 must be 64 hex characters",
+                    rule.id
+                )));
+            }
+        }
     }
     Ok(())
 }
@@ -540,6 +552,7 @@ mod tests {
             destinations: vec!["local".to_string()],
             data_classifications: vec!["internal".to_string()],
             max_risk: Some(Risk::Medium),
+            executable_sha256: None,
         }
     }
 
@@ -640,6 +653,13 @@ mod tests {
             rule("duplicate", Effect::Deny),
         ]);
         assert!(validate_policy(&policy).is_err());
+    }
+
+    #[test]
+    fn invalid_executor_hash_rejected() {
+        let mut allow = rule("allow-with-bad-executor", Effect::Allow);
+        allow.executable_sha256 = Some("not-a-sha256".to_string());
+        assert!(validate_policy(&policy(vec![allow])).is_err());
     }
 
     #[test]

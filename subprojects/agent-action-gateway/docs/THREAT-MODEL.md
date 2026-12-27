@@ -15,18 +15,21 @@
 - This binary treats the policy file as trusted only after its pinned SHA-256 matches.
 - The caller must prevent the agent from changing policy paths, pinned hashes, or executable
   arguments.
-- The binary does not block processes, files, or sockets. It returns a verdict and evidence
-  that a tool gateway must enforce.
+- `execute` directly spawns a local child only after policy, audit, absolute path, and
+  executable SHA-256 binding succeed. It still does not sandbox the child or mediate sockets
+  and files; those remain host and outer-gateway controls.
 - A local administrator or compromised audit-writer identity can still suppress locally
   stored evidence. Export promptly to a host the agent identity cannot modify.
 
 ## Not Yet Covered
 
-- No actual tool proxy or MCP protocol adapter is included.
+- A local command execution broker is included, but no MCP or HTTP protocol adapter is yet.
 - No model/prompt content classifier is used; such signals are advisory and not a substitute
   for this deterministic policy check.
 - No stateful per-session call, token, cost, or egress budget yet.
 - No signed policy bundle or key rotation in this package.
+- Command arguments are not policy-matched; executable binding alone is unsafe for shell or
+  interpreter allow rules.
 - No approval-store verification; `approval_id` identifies a decision, not an approved grant.
 - No behavioral detection of sequences that are individually allowed but harmful together.
 

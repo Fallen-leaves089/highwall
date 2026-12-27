@@ -41,7 +41,11 @@
           "resources": {"$ref": "#/$defs/patterns"},
           "destinations": {"$ref": "#/$defs/patterns"},
           "data_classifications": {"$ref": "#/$defs/patterns"},
-          "max_risk": {"enum": ["low", "medium", "high", "critical"]}
+          "max_risk": {"enum": ["low", "medium", "high", "critical"]},
+          "executable_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$"
+          }
         }
       }
     }

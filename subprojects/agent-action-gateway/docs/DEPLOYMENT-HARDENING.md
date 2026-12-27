@@ -4,9 +4,11 @@
 
 1. The agent requests a tool action.
 2. A tool broker, MCP proxy, or API gateway converts it to the versioned request schema.
-3. The broker invokes `agent-action-gateway evaluate` before the real tool call.
-4. Only exit `0` may continue. Exit `2` is denied, exit `3` enters approval, exit `1` fails
-   closed as a gateway error.
+3. For local commands, invoke `agent-action-gateway execute ... -- <absolute-program>` so the
+   gateway owns the spawn. For remote tools, use `evaluate` only inside a broker that cannot
+   call the tool by any other path.
+4. Only exit `0` may continue/execute. Exit `2` is denied, exit `3` enters approval, exit `1`
+   fails closed as a gateway error.
 5. Preserve stdout decision evidence and ship the audit record outside the agent trust
    boundary.
 
@@ -24,6 +26,8 @@ The process must not be advisory logging placed after execution.
   equivalent controls around the broker.
 - Deny the broker from exposing a listener unless a separately reviewed authenticated gateway
   is deployed.
+- Pin `executable_sha256` only for narrow-purpose binaries and store them in a read-only
+  administrator-owned directory; never allow general interpreters.
 - Alert on exit 1, audit verification failure, lock contention, policy hash drift, repeated
   approval requests, and missing gateway records.
 

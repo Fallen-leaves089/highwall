@@ -1,7 +1,8 @@
 # HighWall Agent Action Gateway
 
-`agent-action-gateway` is a standalone, deterministic policy kernel for agent tool
-actions. It evaluates a structured action request before a tool executes and returns:
+`agent-action-gateway` is a standalone, deterministic policy kernel and local command
+execution broker for agent tool actions. It evaluates a structured action request before a
+tool executes and returns:
 
 - exit `0`: **allow** the tool call;
 - exit `2`: **deny** the tool call;
@@ -11,9 +12,13 @@ actions. It evaluates a structured action request before a tool executes and ret
 Only exit `0` may execute the requested tool action. A policy failure, lock contention,
 hash mismatch, or audit failure is never permission to continue.
 
-This v0.1.0 project is the policy and evidence kernel, not yet an HTTP proxy or OS sandbox.
-The agent host, MCP gateway, or tool broker must route every high-impact action through this
-binary or its library before execution.
+The `execute` command evaluates and audits the request, and only then starts the supplied
+local program when the decision is `allow`. The matched allow rule must pin the executable's
+SHA-256 and the program path must be absolute. Deny, approval-required, policy errors, and
+unbound allow rules never start the child process.
+
+This is not yet an MCP/HTTP proxy or OS sandbox. High-impact tool actions must be changed to
+route through this binary; tools that remain directly callable by the agent can bypass it.
 
 ## Security Invariants
 
@@ -25,6 +30,7 @@ binary or its library before execution.
 - Resource values are stored as SHA-256 in the audit record, not as raw paths.
 - Audit records are sequential and hash-chained; writers use an exclusive lock file.
 - If audit cannot be written, the command exits `1` and the action must not execute.
+- Local execution requires an allow rule with a matching absolute `executable_sha256`.
 
 ## Build and Test
 
@@ -55,6 +61,21 @@ $hash = (& .\target\release\agent-action-gateway.exe hash-policy --policy $polic
 The evaluation writes structured JSON to stdout containing the decision, matched rule,
 approval ID when applicable, audit sequence, and audit record hash.
 
+Local command execution uses the same policy and audit gates:
+
+```powershell
+& .\target\release\agent-action-gateway.exe execute `
+  --policy $policy `
+  --request .\examples\request-read.json `
+  --policy-sha256 $hash `
+  --audit .\audit\agent-decisions.jsonl `
+  -- C:\ApprovedTools\narrow-read-helper.exe --resource C:\Srv\Docs\report.txt
+```
+
+The matched allow rule must contain the approved executable's `executable_sha256`.
+Do not bind general-purpose shells, script interpreters, or tools whose arguments can change
+the operation to a broad allow rule.
+
 ## Policy Examples
 
 - `examples/request-read.json`: internal documentation read -> `allow`.
@@ -68,7 +89,9 @@ Policy matching and precedence are specified in
 
 ## Current Limitations
 
-- No listener, model call, tool execution, or credential storage is implemented here.
+- No listener, model call, MCP/HTTP proxy, or credential storage is implemented here.
+- Local command arguments are not policy-matched yet; bind only narrow-purpose executables
+  whose invocation cannot escape the reviewed operation.
 - Approval ID generation is deterministic; an approval store and responder identity binding
   are separate required components.
 - The hash chain detects local record modification but cannot prevent complete truncation by
