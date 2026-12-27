@@ -103,6 +103,8 @@ v1 的完整定义：
 - 厂商主机上的采集器不得依赖或顺带安装整套平台、数据库、消息总线和控制台。
 - 核心不可达或模块失败不得阻塞厂商服务、占用其端口或造成本地磁盘无界增长。
 - 每个模块必须声明资源上限、缓冲策略、支持平台、所需权限和不可用后果。
+- HighWall Edge 支持显式 `strict` 与 `business_compatible` 模式；模式、有效配置和
+  `compatibility_mode` 进入审计与 ATP 事件，不得静默改写或关闭 ATP 检测。
 - 详细要求与验收矩阵见 [APT-MODULAR-COMPATIBILITY.md](APT-MODULAR-COMPATIBILITY.md)。
 
 ## 4. 参考架构

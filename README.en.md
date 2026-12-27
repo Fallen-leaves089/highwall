@@ -512,6 +512,7 @@ No native GHCR image is published in this snapshot, and the image was not built 
 
 ## Configuration highlights
 
+- `mode`: `strict` (default) or `business_compatible`. Compatibility mode applies legacy business defaults only to omitted policy fields: semicolon path parameters and trailing dots/spaces, `detect` for WAF/response scans/integrity policy, and `monitor` threat detection. Explicit fields always win; encoded-separator checks, Host/ACLs, resource bounds, and fail-closed audit are not relaxed automatically. See [ATP business compatibility mode](docs/ATP-BUSINESS-COMPATIBILITY-MODE.md).
 - `policy.allowed_hosts`: exact authority allowlist. `example.com`, `example.com:443`, and `www.example.com` are three different values. Host casing is normalized and a trailing dot is removed.
 - `policy.allowed_path_prefixes`: matches complete path segments. In production, narrow this to the actual business prefixes rather than leaving `/` indefinitely.
 - `policy.deny_path_prefixes`: normalizes the path first, then rejects by prefix. The defaults cover `.git`, `.env`, `server-status`, and selected actuator endpoints.

@@ -84,6 +84,26 @@ class InitConfigTests(unittest.TestCase):
             ["/.env", "/.git/HEAD", "/.git/config", "/.svn/entries"],
         )
 
+    def test_generated_business_compatible_mode_preserves_atp_observability(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            path = write_initial_config(
+                base / "config.json",
+                self.build(base, mode="business-compatible"),
+            )
+            config = load_config(path)
+
+        self.assertEqual(config.mode, "business_compatible")
+        self.assertTrue(config.policy.allow_path_parameters)
+        self.assertTrue(config.policy.allow_trailing_dot_or_space)
+        self.assertEqual(config.policy.waf_mode, "detect")
+        self.assertEqual(config.policy.response_scan_mode, "detect")
+        self.assertEqual(config.policy.response_integrity_mode, "detect")
+        self.assertTrue(config.threat_detection.enabled)
+        self.assertEqual(config.threat_detection.mode, "monitor")
+        self.assertTrue(config.policy.reject_encoded_separators)
+        self.assertEqual(config.audit.on_write_failure, "fail_closed")
+
     def test_write_does_not_overwrite_without_force(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -294,6 +314,26 @@ class InitConfigTests(unittest.TestCase):
         self.assertIn("audit_tail_max_lines", report["admin"])
         for route in report["policy"]["honeypot"]["routes"]:
             self.assertNotIn("body", route)
+
+    def test_init_cli_mode_business_compatible(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            result = self.run_cli(
+                "init",
+                "--mode",
+                "business-compatible",
+                "--no-honeypot",
+                "--output",
+                str(path),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("mode: business_compatible", result.stdout)
+            config = load_config(path)
+            self.assertEqual(config.mode, "business_compatible")
+            self.assertEqual(config.policy.waf_mode, "detect")
+            checked = self.run_cli("check", "-c", str(path), "--strict")
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertIn("warning [medium] mode:", checked.stderr)
 
 
 if __name__ == "__main__":

@@ -512,6 +512,7 @@ docker run --rm highwall-native-core:dev --version
 
 ## 配置要点
 
+- `mode`：`strict`（默认）或 `business_compatible`。兼容模式只为未显式配置的策略字段采用旧业务默认值：允许分号路径参数和尾随点/空格、WAF/响应扫描/完整性先 `detect`、威胁检测 `monitor`；显式配置优先，编码分隔符、Host/ACL、资源上限和 fail-closed 审计不自动放宽。详见 [ATP 业务兼容模式](docs/ATP-BUSINESS-COMPATIBILITY-MODE.md)。
 - `policy.allowed_hosts`：精确 authority 白名单。`example.com`、`example.com:443`、`www.example.com` 是三个不同的值；Host 大小写会归一化，末尾点会去掉。
 - `policy.allowed_path_prefixes`：按完整路径段匹配；建议生产环境收窄到实际业务前缀，不要长期使用 `/`。
 - `policy.deny_path_prefixes`：先做路径归一化，再按前缀拒绝。默认覆盖 `.git`、`.env`、`server-status`、部分 actuator 端点。

@@ -459,6 +459,8 @@ DLQ 写失败会进入 `broken`；未读尾部和单批 schema 错误进入 `deg
 ### 去重
 
 - 使用 `source_id + source_event_id` 作为首选去重键。
+- HighWall 审计归一化后的 `extensions.highwall.compatibility_mode` 保留 Edge 的
+  `strict` / `business_compatible` 运行模式；旧记录缺失时按 `strict` 处理。
 - 没有源事件 ID 时，使用规范化字段摘要和时间窗口生成派生键。
 - 去重不能删除合法的重复行为事件。
 - 去重结果和原始事件都保留计数，便于调查数据质量。

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "mode": "strict",
   "server": {
     "listen_host": "127.0.0.1",
     "listen_port": 18090,

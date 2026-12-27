@@ -38,6 +38,7 @@ class HighWallNormalizerTests(unittest.TestCase):
         extension = event.extensions["highwall"]
         expected = "sha256:" + hashlib.sha256(b"/admin").hexdigest()
         self.assertEqual(extension["path"], expected)
+        self.assertEqual(extension["compatibility_mode"], "strict")
         self.assertNotIn("secret", event.to_json())
         self.assertEqual(event.event_class, "policy_decision")
         self.assertEqual(event.technique_candidates, ("T1190",))
@@ -58,6 +59,27 @@ class HighWallNormalizerTests(unittest.TestCase):
             asset_id="asset_public_web",
         )
         self.assertEqual(first.event_id, second.event_id)
+
+    def test_business_compatibility_mode_is_preserved_in_event_extensions(self) -> None:
+        event = normalize_highwall_audit(
+            _audit_record(compatibility_mode="business_compatible"),
+            tenant_id="tenant_demo",
+            source_id="edge-main",
+            asset_id="asset_public_web",
+        )
+        self.assertEqual(
+            event.extensions["highwall"]["compatibility_mode"],
+            "business_compatible",
+        )
+
+    def test_unknown_compatibility_mode_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "compatibility_mode"):
+            normalize_highwall_audit(
+                _audit_record(compatibility_mode="permissive"),
+                tenant_id="tenant_demo",
+                source_id="edge-main",
+                asset_id="asset_public_web",
+            )
 
     def test_honeypot_becomes_deception_event(self) -> None:
         event = normalize_highwall_audit(

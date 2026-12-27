@@ -23,6 +23,7 @@ from .honeypot_templates import HONEYPOT_TEMPLATES, expand_honeypot_presets
 _ALLOWED_METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _SAFE_WAF_RULES = {"sqli", "xss", "traversal", "cmdi", "jndi", "ssrf"}
+COMPATIBILITY_MODES = {"strict", "business_compatible"}
 _HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _MEDIA_TYPE_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+/[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
 _ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
@@ -314,6 +315,7 @@ class AlertingConfig:
 @dataclass(frozen=True)
 class Config:
     version: int
+    mode: str
     source: Path | None
     server: ServerConfig
     upstream: UpstreamConfig
@@ -324,6 +326,17 @@ class Config:
     threat_detection: ThreatDetectionConfig
     ddos_detection: DdosDetectionConfig
     alerting: AlertingConfig
+
+
+def _parse_mode(value: Any) -> str:
+    if value is None:
+        return "strict"
+    if not isinstance(value, str):
+        raise ConfigError("root.mode must be a string")
+    mode = value.strip().lower().replace("-", "_")
+    if mode not in COMPATIBILITY_MODES:
+        raise ConfigError("root.mode must be strict or business_compatible")
+    return mode
 
 
 def canonicalize_host(value: str) -> str:
@@ -1209,7 +1222,7 @@ def _parse_honeypot(value: Any, server: ServerConfig) -> HoneypotConfig:
     )
 
 
-def _parse_policy(value: Any, server: ServerConfig) -> PolicyConfig:
+def _parse_policy(value: Any, server: ServerConfig, mode: str = "strict") -> PolicyConfig:
     where = "policy"
     raw = _object(
         value,
@@ -1320,17 +1333,30 @@ def _parse_policy(value: Any, server: ServerConfig) -> PolicyConfig:
     unknown_rules = set(waf_rules) - _SAFE_WAF_RULES
     if unknown_rules:
         raise ConfigError(f"policy.waf_rules contains unknown rules: {', '.join(sorted(unknown_rules))}")
-    waf_mode = _string(raw.get("waf_mode"), "policy.waf_mode", "block", 5, 6).lower()
+    compatibility_mode = mode == "business_compatible"
+    waf_mode = _string(
+        raw.get("waf_mode"),
+        "policy.waf_mode",
+        "detect" if compatibility_mode else "block",
+        5,
+        6,
+    ).lower()
     if waf_mode not in {"block", "detect"}:
         raise ConfigError("policy.waf_mode must be block or detect")
-    response_scan_mode = _string(raw.get("response_scan_mode"), "policy.response_scan_mode", "block", 3, 6).lower()
+    response_scan_mode = _string(
+        raw.get("response_scan_mode"),
+        "policy.response_scan_mode",
+        "detect" if compatibility_mode else "block",
+        3,
+        6,
+    ).lower()
     if response_scan_mode not in {"off", "detect", "block"}:
         raise ConfigError("policy.response_scan_mode must be off, detect, or block")
     response_scan_headers = _bool(raw.get("response_scan_headers"), "policy.response_scan_headers", True)
     response_integrity_mode = _string(
         raw.get("response_integrity_mode"),
         "policy.response_integrity_mode",
-        "off",
+        "detect" if compatibility_mode else "off",
         3,
         6,
     ).lower()
@@ -1373,11 +1399,15 @@ def _parse_policy(value: Any, server: ServerConfig) -> PolicyConfig:
         read_only=read_only,
         routes=routes,
         reject_encoded_separators=_bool(raw.get("reject_encoded_separators"), "policy.reject_encoded_separators", True),
-        allow_path_parameters=_bool(raw.get("allow_path_parameters"), "policy.allow_path_parameters", False),
+        allow_path_parameters=_bool(
+            raw.get("allow_path_parameters"),
+            "policy.allow_path_parameters",
+            compatibility_mode,
+        ),
         allow_trailing_dot_or_space=_bool(
             raw.get("allow_trailing_dot_or_space"),
             "policy.allow_trailing_dot_or_space",
-            False,
+            compatibility_mode,
         ),
         reject_duplicate_headers=_bool(raw.get("reject_duplicate_headers"), "policy.reject_duplicate_headers", True),
         reject_get_body=_bool(raw.get("reject_get_body"), "policy.reject_get_body", True),
@@ -1498,7 +1528,9 @@ def _parse_admin(value: Any) -> AdminConfig:
     )
 
 
-def _parse_threat_detection(value: Any, base_dir: Path) -> ThreatDetectionConfig:
+def _parse_threat_detection(
+    value: Any, base_dir: Path, mode: str = "strict"
+) -> ThreatDetectionConfig:
     where = "threat_detection"
     raw = _object(
         value,
@@ -1531,7 +1563,11 @@ def _parse_threat_detection(value: Any, base_dir: Path) -> ThreatDetectionConfig
             "offender_path",
         },
     )
-    enabled = _bool(raw.get("enabled"), f"{where}.enabled", False)
+    enabled = _bool(
+        raw.get("enabled"),
+        f"{where}.enabled",
+        mode == "business_compatible",
+    )
     mode = _string(raw.get("mode"), f"{where}.mode", "monitor", 6, 8).lower()
     if mode not in {"monitor", "throttle", "tarpit", "block"}:
         raise ConfigError(f"{where}.mode must be monitor, throttle, tarpit, or block")
@@ -1769,6 +1805,7 @@ def parse_config(data: Any, base_dir: Path | str = ".", source: Path | None = No
         "root",
         {
             "version",
+            "mode",
             "server",
             "upstream",
             "policy",
@@ -1782,14 +1819,17 @@ def parse_config(data: Any, base_dir: Path | str = ".", source: Path | None = No
     )
     if raw.get("version") != 1:
         raise ConfigError("root.version must be 1")
+    mode = _parse_mode(raw.get("mode"))
     base = Path(base_dir).resolve(strict=False)
     server = _parse_server(raw.get("server", {}), base)
     upstream = _parse_upstream(raw.get("upstream", {}))
-    policy = _parse_policy(raw.get("policy", {}), server)
+    policy = _parse_policy(raw.get("policy", {}), server, mode)
     rate_limit = _parse_rate_limit(raw.get("rate_limit", {}))
     audit = _parse_audit(raw.get("audit", {}), base)
     admin = _parse_admin(raw.get("admin", {}))
-    threat_detection = _parse_threat_detection(raw.get("threat_detection", {}), base)
+    threat_detection = _parse_threat_detection(
+        raw.get("threat_detection", {}), base, mode
+    )
     ddos_detection = _parse_ddos_detection(raw.get("ddos_detection", {}))
     alerting = _parse_alerting(raw.get("alerting", {}))
     if admin.enabled and admin.listen_port == server.listen_port:
@@ -1839,6 +1879,7 @@ def parse_config(data: Any, base_dir: Path | str = ".", source: Path | None = No
         raise ConfigError("max_connections * max_response_bytes must not exceed 512 MiB")
     return Config(
         version=1,
+        mode=mode,
         source=source,
         server=server,
         upstream=upstream,

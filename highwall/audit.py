@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .config import AuditConfig
+from .config import COMPATIBILITY_MODES, AuditConfig
 
 _LOG = logging.getLogger(__name__)
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:-]{0,64}$")
@@ -125,7 +125,12 @@ class AuditRecord:
     detail: str = ""
     timestamp: str = field(default_factory=_utc_now)
 
-    def as_log_dict(self, include_client_ip: bool = True, path_mode: str = "redact") -> dict[str, Any]:
+    def as_log_dict(
+        self,
+        include_client_ip: bool = True,
+        path_mode: str = "redact",
+        compatibility_mode: str = "strict",
+    ) -> dict[str, Any]:
         data = asdict(self)
         data["event"] = _safe_label(self.event)
         data["outcome"] = _safe_label(self.outcome)
@@ -139,14 +144,20 @@ class AuditRecord:
         data["duration_ms"] = max(0, min(int(self.duration_ms), 86_400_000))
         data["request_bytes"] = max(0, min(int(self.request_bytes), 2**31 - 1))
         data["response_bytes"] = max(0, min(int(self.response_bytes), 2**31 - 1))
+        if compatibility_mode not in COMPATIBILITY_MODES:
+            raise ValueError("compatibility_mode is not recognized")
+        data["compatibility_mode"] = compatibility_mode
         return data
 
 
 class AuditLogger:
     """Thread-safe, size-bounded JSONL writer."""
 
-    def __init__(self, config: AuditConfig) -> None:
+    def __init__(self, config: AuditConfig, compatibility_mode: str = "strict") -> None:
         self.config = config
+        if compatibility_mode not in COMPATIBILITY_MODES:
+            raise ValueError("compatibility_mode is not recognized")
+        self.compatibility_mode = compatibility_mode
         self.path: Path = config.path
         self._lock = threading.Lock()
         self.writes_failed = 0
@@ -210,7 +221,11 @@ class AuditLogger:
 
     def write(self, record: AuditRecord) -> bool:
         line = json.dumps(
-            record.as_log_dict(self.config.include_client_ip, self.config.path_mode),
+            record.as_log_dict(
+                self.config.include_client_ip,
+                self.config.path_mode,
+                self.compatibility_mode,
+            ),
             ensure_ascii=True,
             separators=(",", ":"),
         ) + "\n"

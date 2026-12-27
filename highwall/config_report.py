@@ -61,6 +61,7 @@ def build_config_report(config: Config) -> dict[str, Any]:
     return {
         "source": str(config.source) if config.source is not None else None,
         "version": config.version,
+        "mode": config.mode,
         "server": {
             "listen_host": config.server.listen_host,
             "listen_port": config.server.listen_port,

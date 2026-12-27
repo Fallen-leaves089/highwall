@@ -51,6 +51,9 @@
 - 依赖只使用目标系统已有能力或随模块独立携带；不依赖本机已有 Python、Node、Docker、
   WSL 或特定代理。
 - 输出字段、限流、端口、临时目录、服务名和升级通道均可配置，默认不覆盖厂商同名资源。
+- 接入既有业务时保留 Edge 的显式 `strict` / `business_compatible` 模式与有效配置；
+  兼容例外不得静默扩大到平台，ATP 事件必须携带 `compatibility_mode`，检测不得因兼容
+  模式自动关闭。详见 [ATP-BUSINESS-COMPATIBILITY-MODE.md](ATP-BUSINESS-COMPATIBILITY-MODE.md)。
 - 采集器不得修改厂商数据库、业务配置、证书库或安全控制状态。
 - 敏感字段在离开厂商主机前完成白名单投影、哈希或脱敏；命令行、查询串、Cookie、令牌和请求体
   默认不落盘。

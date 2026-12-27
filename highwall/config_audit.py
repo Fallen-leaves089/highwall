@@ -32,6 +32,12 @@ def audit_config(config: Config) -> tuple[ConfigWarning, ...]:
         warnings.append(ConfigWarning(path, severity, message))
 
     policy = config.policy
+    if config.mode == "business_compatible":
+        add(
+            "mode",
+            "medium",
+            "business compatibility profile is active; legacy traffic defaults are accepted and must be reviewed",
+        )
     if policy.proxy_networks:
         add(
             "policy.trusted_proxies",
@@ -70,13 +76,13 @@ def audit_config(config: Config) -> tuple[ConfigWarning, ...]:
     if policy.allow_path_parameters:
         add(
             "policy.allow_path_parameters",
-            "high",
+            "medium" if config.mode == "business_compatible" else "high",
             "semicolon path parameters are accepted; this reopens path-interpretation ambiguity",
         )
     if policy.allow_trailing_dot_or_space:
         add(
             "policy.allow_trailing_dot_or_space",
-            "high",
+            "medium" if config.mode == "business_compatible" else "high",
             "trailing dots and spaces are accepted; this reopens path-normalization ambiguity",
         )
     if not policy.reject_encoded_separators:

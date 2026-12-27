@@ -406,6 +406,25 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(result.route_path, "/ADMIN")
         self.assertEqual(result.upstream_target, "/ADMIN;jsessionid=abc.")
 
+    def test_business_compatible_mode_enables_legacy_path_routing_defaults(self) -> None:
+        config = base_config(
+            Path(self.temp.name),
+            18080,
+            overrides={
+                "mode": "business_compatible",
+                "policy": {
+                    "routes": [{"path_prefix": "/admin", "methods": ["GET"]}],
+                },
+            },
+        )
+        result = validate_head(
+            self.head(target="/ADMIN;jsessionid=abc."),
+            "127.0.0.1",
+            config.policy,
+        )
+        self.assertEqual(result.route_path, "/ADMIN")
+        self.assertEqual(result.upstream_target, "/ADMIN;jsessionid=abc.")
+
     def test_uppercase_path_cannot_bypass_route_acl(self) -> None:
         config = base_config(
             Path(self.temp.name),

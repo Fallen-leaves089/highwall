@@ -36,6 +36,7 @@ class ConfigReportTests(unittest.TestCase):
             },
         )
         report = build_config_report(config)
+        self.assertEqual(report["mode"], "strict")
         self.assertTrue(report["policy"]["allow_path_parameters"])
         self.assertTrue(report["policy"]["allow_trailing_dot_or_space"])
         self.assertFalse(report["policy"]["response_scan_headers"])
@@ -43,6 +44,16 @@ class ConfigReportTests(unittest.TestCase):
         self.assertEqual(report["policy"]["routes"][0]["rate_burst"], 4)
         self.assertEqual(report["audit"]["path_mode"], "hash")
         self.assertIsNone(report["policy"]["effective_hsts"])
+
+    def test_report_exposes_business_compatible_mode(self) -> None:
+        config = base_config(
+            self.directory,
+            18080,
+            overrides={"mode": "business_compatible"},
+        )
+        report = build_config_report(config)
+        self.assertEqual(report["mode"], "business_compatible")
+        self.assertEqual(report["policy"]["waf_mode"], "block")
 
     def test_report_shows_effective_hsts_for_tls(self) -> None:
         (self.directory / "cert.pem").write_text("certificate placeholder", encoding="ascii")

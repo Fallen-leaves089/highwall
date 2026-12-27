@@ -42,6 +42,14 @@ def normalize_highwall_audit(
     response_bytes = _bounded_int(record.get("response_bytes"), minimum=0, maximum=2**31 - 1)
     detail = _safe_text(record.get("detail"), maximum=256)
     client_ip = _safe_ip(record.get("client_ip")) if include_client_ip else ""
+    compatibility_mode = record.get("compatibility_mode", "strict")
+    if (
+        not isinstance(compatibility_mode, str)
+        or compatibility_mode not in {"strict", "business_compatible"}
+    ):
+        raise EventValidationError(
+            "HighWall audit compatibility_mode is unsupported"
+        )
 
     event_class = _event_class(event_name, rule_id)
     source_event_id = request_id or stable_event_id("highwall-audit-source", source_id, canonical_json(record))
@@ -52,6 +60,7 @@ def normalize_highwall_audit(
         entities["network"] = {"client_ip": client_ip}
     extensions = {
         "highwall": {
+            "compatibility_mode": compatibility_mode,
             "event": event_name,
             "method": method,
             "path": path,

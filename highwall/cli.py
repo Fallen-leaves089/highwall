@@ -402,6 +402,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     init.add_argument("--no-honeypot", action="store_true", help="disable built-in honeypot templates")
     init.add_argument("--audit-path", help="audit path relative to the config")
+    init.add_argument(
+        "--mode",
+        choices=("strict", "business-compatible", "business_compatible"),
+        help="deployment baseline: strict (default) or business-compatible for legacy traffic",
+    )
     init.add_argument("-o", "--output", help="output path (default: config.json, or the --base path)")
     init.add_argument("--force", action="store_true", help="replace an existing output file")
     init.add_argument("--print-config", action="store_true", help="also print the generated JSON")
@@ -440,6 +445,7 @@ def _init(args: argparse.Namespace) -> int:
                 allowed_hosts=allowed_hosts,
                 allowed_methods=methods,
                 honeypot_presets=initial_presets,
+                mode=args.mode or "strict",
                 audit_path=args.audit_path or "audit.jsonl",
                 base_dir=output.parent,
             )
@@ -466,6 +472,7 @@ def _init(args: argparse.Namespace) -> int:
                 honeypot_presets=presets,
                 disable_honeypot=args.no_honeypot,
                 audit_path=args.audit_path,
+                mode=args.mode,
                 base_dir=output.parent,
             )
             ensure_stable_relative_paths(
@@ -483,6 +490,7 @@ def _init(args: argparse.Namespace) -> int:
         return 2
 
     print(f"configuration written: {written}")
+    print(f"  mode: {config.mode}")
     print(f"  upstream: {config.upstream.scheme}://{config.upstream.host}:{config.upstream.port}")
     print(f"  listen: {config.server.listen_host}:{config.server.listen_port}")
     print(f"  allowed hosts: {', '.join(config.policy.allowed_hosts)}")
