@@ -1,0 +1,50 @@
+{
+  "schema_version": "highwall.vendor-sensor.project.v1",
+  "id": "highwall-windows-process-sensor",
+  "display_name": "HighWall Windows Process Sensor",
+  "version": "0.1.0",
+  "status": "reference",
+  "license": "Apache-2.0",
+  "protocol": {
+    "record_type": "highwall.apt.source.edr.v1",
+    "format": "jsonl",
+    "schema": "schema/process-event.schema.json"
+  },
+  "entrypoints": {
+    "source": "src/HighWall.ProcessSensor.ps1",
+    "compatibility": "poll-processes.ps1",
+    "release_build": "scripts/build-release.ps1",
+    "release_artifact": "dist/HighWall.ProcessSensor.ps1"
+  },
+  "deployment": {
+    "source_unit": "project_bundle",
+    "release_unit": "single_file",
+    "requires_network": false,
+    "requires_administrator": false
+  },
+  "runtime": {
+    "shell": "Windows PowerShell 5.1",
+    "cim_namespace": "root/cimv2",
+    "reference_platform": "Windows 11 Enterprise Evaluation 10.0.26300 x64"
+  },
+  "limits": {
+    "max_events": {
+      "default": 100,
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "max_output_bytes": {
+      "default": 52428800,
+      "minimum": 1048576,
+      "maximum": 1073741824
+    }
+  },
+  "reference_measurement": {
+    "context": "clean Windows 11 VMware guest; non-admin vendor user; first-logon snapshots",
+    "baseline_duration_ms": 7751.76,
+    "baseline_peak_working_set_bytes": 117047296,
+    "incremental_duration_ms": 4249.26,
+    "incremental_peak_working_set_bytes": 120938496
+  },
+  "verification": "tests/verify-sensor.ps1"
+}

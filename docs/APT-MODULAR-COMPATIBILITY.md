@@ -69,9 +69,11 @@
 
 ## 6. 当前参考证据
 
-- `deploy/windows-sensor/poll-processes.ps1` 已在干净 Windows 11 VM 中以普通用户运行，
-  单文件部署、不依赖平台运行时，只输出 canonical EDR JSONL；ClickHouse 写入是平台侧
-  可选动作。实测轮询峰值 111.62-115.34 MiB，仍高于默认 100 MiB 资源目标。
+- `deploy/windows-sensor/` 是可直接拆分为独立公开仓库的项目：固定协议核心与可替换的
+  Win32 采集适配器分离，发布脚本生成单个自包含 PowerShell 文件，允许厂商改造而不安装
+  HighWall 平台。它已在干净 Windows 11 VM 中以普通用户运行；实测轮询峰值
+  111.62-115.34 MiB，仍高于默认 100 MiB 资源目标。正式部署还必须使用签名发布件、
+  只读安装目录、低权限账户、数据 ACL 和代码完整性策略。
 - `deploy/linux-sensor/poll-processes.sh` 已在隔离 Ubuntu rootfs 中以非 root 用户
   验证，只依赖 Bash、`/proc`、awk 和 coreutils；平台侧 ClickHouse 接入通过。证据见
   [APT-M6-VENDOR-COMPATIBILITY-20261226.md](APT-M6-VENDOR-COMPATIBILITY-20261226.md)。

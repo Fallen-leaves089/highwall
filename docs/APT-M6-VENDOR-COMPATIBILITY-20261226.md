@@ -27,8 +27,9 @@ Linux 证据来自无平台组件的隔离 Ubuntu rootfs；Windows 证据来自�
   全新的 75 GiB 稀疏虚拟盘。镜像与 VM 只保留在 D 盘运行目录，不属于源码或发布包。
 - 测试用户为 `HIGHWALLVENDOR\vendor`，摘要记录 `is_admin=false`；管理员账户只用于
   OOBE 后的本地编排。
-- 产品组件只有 `deploy/windows-sensor/poll-processes.ps1`，部署大小 6,048 字节。
-  临时测试器是验收工具，不属于传感器或发布包。
+- 产品源码位于可独立公开为仓库的 `deploy/windows-sensor/` 项目。固定安全核心与可替换的
+  Win32 采集适配器分离，发布脚本将其合并为单个自包含 PowerShell 文件；临时测试器不是
+  传感器或发布包的一部分。
 - 环境清点未发现 Python、Python 3、Node、Docker、Git、`psql`、`clickhouse-client`
   或 PowerShell 7；未发现 Docker、ClickHouse 或 PostgreSQL 服务。Windows 11 自带的
   `curl.exe` 和 `wsl.exe` 启动器入口仍存在，但没有安装或运行 HighWall 平台组件。
@@ -82,4 +83,6 @@ Linux 证据来自无平台组件的隔离 Ubuntu rootfs；Windows 证据来自�
 
 厂商侧可以只部署单个传感器文件并输出标准事件，平台侧决定直接写 ClickHouse、转发到
 对象存储还是离线导入。手机、ClickHouse、消息总线和控制台都不是 Linux/Windows 厂商
-传感器的运行前置条件；Windows 端仍需在后续版本解决实测峰值高于 100 MiB 的资源差距。
+传感器的运行前置条件。公开项目允许厂商替换采集适配器，但正式部署仍必须使用签名、
+校验和固定的单文件发布件、只读安装目录、低权限账户、受保护的数据 ACL、代码完整性
+策略和失败告警；Windows 端仍需在后续版本解决实测峰值高于 100 MiB 的资源差距。

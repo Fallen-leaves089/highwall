@@ -1,41 +1,109 @@
 # HighWall Windows Process Sensor
 
-This optional lab sensor polls `Win32_Process` snapshots and writes canonical
-`highwall.apt.source.edr.v1` JSONL records. It requires no administrator rights and does not
-persist raw command lines or executable paths.
+This directory is a standalone, public-repository-ready vendor sensor project. It polls a
+bounded Windows process snapshot and writes `highwall.apt.source.edr.v1` JSONL records.
+It requires only built-in Windows PowerShell 5.1 and the CIM `Win32_Process` provider.
+
+The project does not require HighWall Platform, Python, Docker, Node, ClickHouse,
+PostgreSQL, network access, an administrator account, or a kernel driver.
+
+> This module provides process visibility. It is not an antivirus engine, an EDR driver,
+> or a blocking control. See [docs/DEPLOYMENT-HARDENING.md](docs/DEPLOYMENT-HARDENING.md)
+> for the minimum defensive controls that must accompany deployment.
+
+## Project Layout
+
+```text
+deploy/windows-sensor/
+  sensor.json                         machine-readable project and resource manifest
+  poll-processes.ps1                  backward-compatible entrypoint
+  src/
+    HighWall.ProcessSensor.ps1        fixed normalization and emission core
+    adapters/Win32Process.psm1        replaceable vendor collection adapter
+  schema/process-event.schema.json    public event contract
+  scripts/build-release.ps1           reproducible single-file release builder
+  examples/                           sample event and optional platform manifest
+  docs/                               contract, adaptation, hardening, validation
+  tests/verify-sensor.ps1             dependency-free contract and security checks
+```
+
+## Quick Start
+
+The default data directory is user-local:
+`%LOCALAPPDATA%\HighWall\WindowsProcessSensor`.
 
 ```powershell
 # Establish a baseline without emitting existing processes
-powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows-sensor\poll-processes.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\poll-processes.ps1
 
-# On a one-shot lab run, include recent processes
-powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows-sensor\poll-processes.ps1 `
+# One-shot validation with explicit bounded paths
+powershell -NoProfile -ExecutionPolicy Bypass -File .\poll-processes.ps1 `
+  -Output .\runtime\windows-edr.jsonl `
+  -StateFile .\runtime\windows-process-state.json `
   -IncludeExisting -MaxEvents 20
 ```
 
-The output is `D:\highwall-runtime\platform-lab\sources\windows-edr.jsonl`; the state file is
-`windows-process-state.json`. Each process event contains hashed device and user identifiers,
-process and parent names, and a SHA-256 command-line digest.
-The source file has a default 50 MiB hard cap. Reaching it fails closed without advancing the
-process state or silently dropping events; consume and rotate the file before continuing.
+New integrations may call `src/HighWall.ProcessSensor.ps1` directly. The root
+`poll-processes.ps1` wrapper preserves the path used by earlier HighWall releases.
 
-To send canonical records directly to the lab ClickHouse store, place
-`connectors.example.json` beside the source file as `connectors.json`, then run:
+Build the self-contained deployment artifact after changes:
 
 ```powershell
-$env:CLICKHOUSE_PASSWORD = "<lab ClickHouse password>"
-python -m highwall_platform run-connectors `
-  --manifest D:\highwall-runtime\platform-lab\sources\connectors.json `
-  --state-database D:\highwall-runtime\platform-lab\sources\windows-state.sqlite3 `
-  --event-store clickhouse `
-  --clickhouse-url http://127.0.0.1:18124 `
-  --clickhouse-database highwall `
-  --clickhouse-user highwall `
-  --clickhouse-password-env CLICKHOUSE_PASSWORD `
-  --clickhouse-allow-insecure-http `
-  --once --json
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
 ```
 
-The direct ClickHouse sink uses the same durable cursor, dead-letter and connector-health
-semantics as the SQLite connector. This sensor is process-snapshot polling, not an EDR driver
-and not a substitute for Defender/EDR telemetry.
+The output is `dist\HighWall.ProcessSensor.ps1`. It combines the reviewed core and selected
+adapter into one file; `dist` is never committed. Deploy only that signed file, not a
+writable source checkout.
+
+## Vendor Adaptation
+
+Fork the project and replace the collection adapter at
+`src/adapters/Win32Process.psm1`. Keep the core's public data contract, privacy projection,
+output bounds, and state transition rules unchanged unless a reviewed protocol version is
+published.
+
+Read [docs/VENDOR-ADAPTATION.md](docs/VENDOR-ADAPTATION.md) before changing the adapter.
+The deployable build must pass:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\verify-sensor.ps1
+```
+
+The check covers PowerShell parsing, adapter fields, baseline behavior, a real child process,
+the event schema, `MaxEvents`, raw command-line non-disclosure, output-cap fail-closed
+behavior, and state non-advancement.
+
+## Security Baseline
+
+- Default collection is local-only and creates no listener or outbound connection.
+- Default limits are `MaxEvents=100` and `MaxOutputBytes=50 MiB`.
+- Raw command lines, executable paths, and owner names are not emitted.
+- Approaching the output cap fails closed without advancing state.
+- State is written through a temporary file and replaces the prior state atomically.
+- The reference code runs as a standard user and never requests elevation.
+
+A production deployment must additionally use a signed immutable build, an administrator
+owned read-only installation directory, a dedicated low-privilege account, ACL-protected
+output/state, code-integrity policy, immediate log collection, and monitoring for failures.
+These controls are mandatory; see [docs/DEPLOYMENT-HARDENING.md](docs/DEPLOYMENT-HARDENING.md).
+
+## Reference Validation
+
+The v0.1.0 reference was tested in a clean Windows 11 Enterprise Evaluation VMware guest as
+non-admin `vendor`. It observed a created child process and produced 10 canonical records.
+Baseline and incremental runs used 111.62 MiB and 115.34 MiB peak working set.
+
+Those values are above the 100 MiB modular design target. The project therefore documents
+the resource gap instead of claiming that the reference poller is the final low-resource
+production sensor. See [docs/VALIDATION.md](docs/VALIDATION.md).
+
+## Platform Integration
+
+Platform ingestion is optional and belongs on the platform side. The sensor never installs
+a collector, database, console, or message bus on a vendor host.
+[examples/platform-connector.example.json](examples/platform-connector.example.json)
+illustrates one HighWall Platform manifest; vendors may instead forward JSONL through their
+approved log pipeline.
+
+Licensed under Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
