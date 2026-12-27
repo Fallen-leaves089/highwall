@@ -4,8 +4,9 @@ This directory is a standalone, public-repository-ready vendor sensor project. I
 bounded Windows process snapshot and writes `highwall.apt.source.edr.v1` JSONL records.
 It requires only built-in Windows PowerShell 5.1 and the CIM `Win32_Process` provider.
 
-The project does not require HighWall Platform, Python, Docker, Node, ClickHouse,
-PostgreSQL, network access, an administrator account, or a kernel driver.
+Snapshot mode does not require HighWall Platform, Python, Docker, Node, ClickHouse,
+PostgreSQL, network access, an administrator account, or a kernel driver. The optional
+event mode requires an explicitly assigned privileged WMI-event identity.
 
 > This module provides process visibility. It is not an antivirus engine, an EDR driver,
 > or a blocking control. See [docs/DEPLOYMENT-HARDENING.md](docs/DEPLOYMENT-HARDENING.md)
@@ -19,6 +20,7 @@ deploy/windows-sensor/
   poll-processes.ps1                  backward-compatible entrypoint
   src/
     HighWall.ProcessSensor.ps1        fixed normalization and emission core
+    HighWall.ProcessEventSensor.ps1   optional privileged process-start adapter
     adapters/Win32Process.psm1        replaceable vendor collection adapter
   schema/process-event.schema.json    public event contract
   scripts/build-release.ps1           reproducible single-file release builder
@@ -43,6 +45,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\poll-processes.ps1 `
   -IncludeExisting -MaxEvents 20
 ```
 
+For short-lived process coverage, deploy the optional event mode under a controlled
+administrator or specifically delegated WMI-event identity:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\dist\HighWall.ProcessEventSensor.ps1 `
+  -Output D:\highwall-data\windows-events.jsonl `
+  -MaxWaitSeconds 300
+```
+
+Event mode uses `Win32_ProcessStartTrace`, runs continuously, and records process starts
+even when the process exits immediately. It never self-elevates; Windows denies subscription
+registration to a default standard user. If a process already exited, user and command-line
+hash remain empty rather than being fabricated.
+
 New integrations may call `src/HighWall.ProcessSensor.ps1` directly. The root
 `poll-processes.ps1` wrapper preserves the path used by earlier HighWall releases.
 
@@ -52,9 +68,10 @@ Build the self-contained deployment artifact after changes:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
 ```
 
-The output is `dist\HighWall.ProcessSensor.ps1`. It combines the reviewed core and selected
-adapter into one file; `dist` is never committed. Deploy only that signed file, not a
-writable source checkout.
+The output contains `dist\HighWall.ProcessSensor.ps1`,
+`dist\HighWall.ProcessEventSensor.ps1`, and `dist\SHA256SUMS`. The snapshot sensor combines
+the reviewed core and selected adapter into one file; `dist` is never committed. Deploy only
+a signed artifact and pinned checksum, not a writable source checkout.
 
 ## Vendor Adaptation
 
@@ -68,6 +85,12 @@ The deployable build must pass:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\verify-sensor.ps1
+```
+
+On a controlled privileged test host, also validate short-lived event coverage:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\verify-event-sensor.ps1
 ```
 
 The check covers PowerShell parsing, adapter fields, baseline behavior, a real child process,
@@ -92,7 +115,8 @@ persistence, contact external targets, or perform lateral movement.
 - Raw command lines, executable paths, and owner names are not emitted.
 - Approaching the output cap fails closed without advancing state.
 - State is written through a temporary file and replaces the prior state atomically.
-- The reference code runs as a standard user and never requests elevation.
+- Snapshot mode runs as a standard user and never requests elevation.
+- Event mode requires an explicitly assigned privileged WMI identity and never self-elevates.
 
 A production deployment must additionally use a signed immutable build, an administrator
 owned read-only installation directory, a dedicated low-privilege account, ACL-protected
@@ -101,9 +125,10 @@ These controls are mandatory; see [docs/DEPLOYMENT-HARDENING.md](docs/DEPLOYMENT
 
 ## Reference Validation
 
-The v0.1.0 reference was tested in a clean Windows 11 Enterprise Evaluation VMware guest as
-non-admin `vendor`. It observed a created child process and produced 10 canonical records.
-Baseline and incremental runs used 111.62 MiB and 115.34 MiB peak working set.
+Version 0.1.1 was tested in a clean Windows 11 Enterprise Evaluation VMware guest as
+non-admin `vendor`. Snapshot mode observed a created child process and produced 11 records;
+baseline and incremental runs used 112.49 MiB and 123.68 MiB peak working set. Privileged
+event mode captured a unique short-lived executable and passed output-cap failure testing.
 
 Those values are above the 100 MiB modular design target. The project therefore documents
 the resource gap instead of claiming that the reference poller is the final low-resource

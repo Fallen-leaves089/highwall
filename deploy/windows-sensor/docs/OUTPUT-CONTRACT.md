@@ -33,6 +33,12 @@ to `schema/process-event.schema.json` and contains exactly these fields:
 - At most `MaxEvents` records are appended per run.
 - State is replaced through `StateFile.tmp.<pid>` and an atomic move only after output succeeds.
 
+Event mode observes `Win32_ProcessStartTrace` and therefore covers processes that exit
+before a snapshot could see them. It has no state file; subscription delivery is deduplicated
+in memory by `source_event_id`. `observed_at` uses the provider event time when available,
+otherwise receipt time. User and command-line hash stay empty when the process no longer
+exists at enrichment time.
+
 ## Failure Semantics
 
 - Invalid limits fail before collection.
@@ -40,6 +46,8 @@ to `schema/process-event.schema.json` and contains exactly these fields:
   does not advance state.
 - A failed run must be treated as a collector failure and alerted. Do not automatically delete
   state or output to make the next run pass.
+- Event mode checks `MaxOutputBytes` before each append and exits non-zero without writing a
+  partial record when the next event would exceed the limit.
 - The consumer owns rotation. Rotate only after confirming every committed line was accepted
   by the downstream system.
 

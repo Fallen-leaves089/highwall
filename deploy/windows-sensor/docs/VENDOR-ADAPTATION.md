@@ -16,10 +16,21 @@ ParentProcessId
 ParentName
 UserIdentity
 CommandLine
+NativeProcess       optional vendor-owned opaque handle
 ```
 
 The adapter may call WMI/CIM, an approved EDR API, or a vendor event source. It must not add
 network egress, require elevation, persist raw command lines, or modify the sensor core.
+If the backend can resolve process ownership cheaply, expose
+`Get-HighWallWindowsProcessOwner -Process <snapshot object>` and set `UserIdentity` during
+snapshot creation only when the source already includes it. The core calls the resolver only
+for records selected for emission; do not perform expensive per-owner lookups for every
+process in the snapshot.
+
+For short-lived process coverage, use or adapt `src/HighWall.ProcessEventSensor.ps1`. It is a
+separate runtime mode because Windows requires administrator or delegated WMI-event privilege
+for `Win32_ProcessStartTrace`. Keep that privilege explicit in the vendor threat model; never
+add automatic UAC elevation or credential discovery to an adapter.
 
 The core at `src/HighWall.ProcessSensor.ps1` owns:
 

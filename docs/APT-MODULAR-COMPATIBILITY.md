@@ -72,8 +72,9 @@
 - `deploy/windows-sensor/` 是可直接拆分为独立公开仓库的项目：固定协议核心与可替换的
   Win32 采集适配器分离，发布脚本生成单个自包含 PowerShell 文件，允许厂商改造而不安装
   HighWall 平台。它已在干净 Windows 11 VM 中以普通用户运行；实测轮询峰值
-  111.62-115.34 MiB，仍高于默认 100 MiB 资源目标。正式部署还必须使用签名发布件、
-  只读安装目录、低权限账户、数据 ACL 和代码完整性策略。
+  112.49-123.68 MiB，仍高于默认 100 MiB 资源目标。0.1.1 的高进程数开发机轮询从约
+  40-60 秒降到 0.6-1.4 秒；可选高权限事件模式已在干净 VM 中捕获短寿命探针。正式部署
+  还必须使用签名发布件、只读安装目录、低权限账户、数据 ACL 和代码完整性策略。
 - `deploy/linux-sensor/poll-processes.sh` 已在隔离 Ubuntu rootfs 中以非 root 用户
   验证，只依赖 Bash、`/proc`、awk 和 coreutils；平台侧 ClickHouse 接入通过。证据见
   [APT-M6-VENDOR-COMPATIBILITY-20261226.md](APT-M6-VENDOR-COMPATIBILITY-20261226.md)。

@@ -84,9 +84,37 @@ try {
     $releaseEntrypoint = [IO.Path]::Combine(
         $releaseDirectory, "HighWall.ProcessSensor.ps1"
     )
+    $eventRelease = [IO.Path]::Combine(
+        $releaseDirectory, "HighWall.ProcessEventSensor.ps1"
+    )
     Assert-Condition (
         Test-Path -LiteralPath $releaseEntrypoint -PathType Leaf
     ) "Release build did not produce the single-file artifact"
+    Assert-Condition (
+        Test-Path -LiteralPath $eventRelease -PathType Leaf
+    ) "Release build did not produce the event-mode artifact"
+    $checksumPath = [IO.Path]::Combine($releaseDirectory, "SHA256SUMS")
+    Assert-Condition (
+        Test-Path -LiteralPath $checksumPath -PathType Leaf
+    ) "Release build did not produce SHA256SUMS"
+    $expectedReleaseHash = (
+        (Get-Content -LiteralPath $checksumPath -Raw).Trim() -split '\s+'
+    )[0].ToLowerInvariant()
+    $actualReleaseHash = (
+        Get-FileHash -LiteralPath $releaseEntrypoint -Algorithm SHA256
+    ).Hash.ToLowerInvariant()
+    Assert-Condition (
+        $expectedReleaseHash -eq $actualReleaseHash
+    ) "SHA256SUMS does not match the release artifact"
+    $expectedEventHash = (
+        (Get-Content -LiteralPath $checksumPath | Select-Object -Last 1).Trim() -split '\s+'
+    )[0].ToLowerInvariant()
+    $actualEventHash = (
+        Get-FileHash -LiteralPath $eventRelease -Algorithm SHA256
+    ).Hash.ToLowerInvariant()
+    Assert-Condition (
+        $expectedEventHash -eq $actualEventHash
+    ) "SHA256SUMS does not match the event artifact"
     $tokens = $null
     $parseErrors = $null
     [void][Management.Automation.Language.Parser]::ParseFile(
@@ -99,12 +127,15 @@ try {
     Assert-Condition ($snapshot.Count -gt 0) "Adapter returned an empty process snapshot"
     foreach ($required in @(
         "ProcessId", "CreationDate", "Name", "ParentProcessId",
-        "ParentName", "UserIdentity", "CommandLine"
+        "ParentName", "UserIdentity", "CommandLine", "NativeProcess"
     )) {
         Assert-Condition (
             $snapshot[0].PSObject.Properties.Name -contains $required
         ) "Adapter field missing: $required"
     }
+    Assert-Condition (
+        [bool](Get-Command -Name Get-HighWallWindowsProcessOwner -ErrorAction SilentlyContinue)
+    ) "Adapter owner resolver is missing"
 
     New-Item -ItemType Directory -Path $temporaryRoot -Force | Out-Null
     $baselineOutput = [IO.Path]::Combine($temporaryRoot, "baseline.jsonl")

@@ -16,20 +16,21 @@
 |---|---|
 | Release deployment unit | One reproducible self-contained PowerShell file |
 | Baseline exit | 0 |
-| Baseline duration / peak working set | 7.75 s / 111.62 MiB |
+| Baseline duration / peak working set | 7.62 s / 112.49 MiB |
 | Incremental exit | 0 |
-| Incremental duration / peak working set | 4.25 s / 115.34 MiB |
-| Created child process | `cmd.exe` PID 6916 observed |
-| Output | 10 events, 3,939 bytes |
-| Reproducible single-file release build | 0.43 s; 7,962-byte artifact |
+| Incremental duration / peak working set | 4.59 s / 123.68 MiB |
+| Created child process | `cmd.exe` PID 9608 observed |
+| Output | 11 events, 4,270 bytes |
+| Release artifacts | Snapshot 8,504 bytes; event mode 7,456 bytes |
+| Privileged event mode | passed; unique short-lived executable observed; cap failed closed |
 | Platform connector | accepted 10, duplicates 0, DLQ 0, backlog 0 |
 | ClickHouse | 10 records for `windows-process-vm` |
 | Workbench | 10 matched, including the created `cmd.exe` event |
 
 ## Known Gap
 
-The reference poller starts a full Windows PowerShell process for each snapshot. Its measured
-111.62-115.34 MiB peak exceeds the project's 100 MiB default resource target. It is suitable
+The snapshot poller starts a full Windows PowerShell process for each snapshot. Its measured
+112.49-123.68 MiB peak exceeds the project's 100 MiB default resource target. It is suitable
 as a dependency-free compatibility baseline, but vendors requiring low steady-state resource
 use should replace the adapter with an approved event-subscription or native telemetry source
 and repeat resource/security validation.
@@ -57,3 +58,16 @@ An ATT&CK-aligned, non-destructive adversary simulation additionally found:
 These findings confirm that snapshot polling is partial visibility. ETW/EDR telemetry,
 registered code integrity, protected ACLs, and prompt central collection are required for
 stronger coverage.
+
+Version 0.1.1 moved per-process owner resolution to selected records only. On the
+high-process-count development host this reduced a baseline/incremental run from roughly
+40-60 seconds to 0.6-1.4 seconds, while peak working set measured 145-155 MiB there. The
+clean VM is dominated by PowerShell and CIM startup, so its 7.5-second baseline was not
+materially faster.
+
+The optional privileged event mode was verified separately in the clean VM. It subscribed
+to `Win32_ProcessStartTrace`, captured a uniquely named executable that exited immediately,
+emitted five contract-conforming events in that run, and failed closed when the output cap
+was already exhausted. Event mode is not available to a default standard user and does not
+attempt to elevate. The verified event artifact was 7,456 bytes with SHA-256
+`0615c57f5359ee970631047db27e96c2e33c93839371b5025d74686413845ab9`.

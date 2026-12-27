@@ -120,8 +120,14 @@ foreach ($process in $selected) {
     $created = ([DateTime]$process.CreationDate).ToUniversalTime()
     $parentName = ConvertTo-CanonicalProcessName ([string]$process.ParentName)
     $userHash = ""
+    $userIdentity = ""
     if ($process.UserIdentity) {
-        $identityHash = Get-Sha256Hex -Value ([string]$process.UserIdentity)
+        $userIdentity = [string]$process.UserIdentity
+    } elseif (Get-Command -Name Get-HighWallWindowsProcessOwner -ErrorAction SilentlyContinue) {
+        $userIdentity = [string](Get-HighWallWindowsProcessOwner -Process $process)
+    }
+    if ($userIdentity) {
+        $identityHash = Get-Sha256Hex -Value $userIdentity
         $userHash = "user-" + $identityHash.Substring(0, 16)
     }
     $commandLineHash = ""

@@ -16,6 +16,13 @@ $adapterPath = [IO.Path]::Combine(
     $projectRoot, "src", "adapters", "Win32Process.psm1"
 )
 $releasePath = [IO.Path]::Combine($resolvedOutput, "HighWall.ProcessSensor.ps1")
+$eventSourcePath = [IO.Path]::Combine(
+    $projectRoot, "src", "HighWall.ProcessEventSensor.ps1"
+)
+$eventReleasePath = [IO.Path]::Combine(
+    $resolvedOutput, "HighWall.ProcessEventSensor.ps1"
+)
+$checksumPath = [IO.Path]::Combine($resolvedOutput, "SHA256SUMS")
 
 function Convert-ToLf([string]$Text) {
     return $Text.Replace("`r`n", "`n").Replace("`r", "`n")
@@ -25,7 +32,7 @@ $core = Convert-ToLf (Get-Content -LiteralPath $sourcePath -Raw)
 $adapter = Convert-ToLf (Get-Content -LiteralPath $adapterPath -Raw)
 $adapter = [regex]::Replace(
     $adapter,
-    '(?m)^Export-ModuleMember\s+-Function\s+Get-HighWallWindowsProcessSnapshot\s*$',
+    '(?ms)^Export-ModuleMember\s+-Function\s+@\(\s*"Get-HighWallWindowsProcessSnapshot",\s*"Get-HighWallWindowsProcessOwner"\s*\)\s*$',
     ''
 ).Trim()
 $importBlock = @'
@@ -53,6 +60,17 @@ New-Item -ItemType Directory -Path $resolvedOutput -Force | Out-Null
     $bundle,
     [Text.UTF8Encoding]::new($false)
 )
+Copy-Item -LiteralPath $eventSourcePath -Destination $eventReleasePath -Force
 $file = Get-Item -LiteralPath $releasePath
+$eventFile = Get-Item -LiteralPath $eventReleasePath
 $hash = (Get-FileHash -LiteralPath $releasePath -Algorithm SHA256).Hash.ToLowerInvariant()
-Write-Output "release_built path=$releasePath bytes=$($file.Length) sha256=$hash"
+$eventHash = (
+    Get-FileHash -LiteralPath $eventReleasePath -Algorithm SHA256
+).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText(
+    $checksumPath,
+    "$hash  HighWall.ProcessSensor.ps1`n" +
+    "$eventHash  HighWall.ProcessEventSensor.ps1`n",
+    [Text.Encoding]::ASCII
+)
+Write-Output "release_built path=$releasePath bytes=$($file.Length) sha256=$hash event_path=$eventReleasePath event_bytes=$($eventFile.Length) event_sha256=$eventHash checksums=$checksumPath"

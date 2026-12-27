@@ -36,6 +36,11 @@ requires them.
 The fixed core, JSON schema, and offline test suite make these deployments compatible without
 installing platform components on the server.
 
+Event mode is the supported privileged path for short-lived process coverage. Grant it only
+to a dedicated WMI-event identity, or use an approved EDR source, never an interactive
+administrator account. It does not self-elevate. Standard-user hosts should keep snapshot
+mode and treat its sampling interval as a declared visibility limitation.
+
 ## Failure and Attack Resilience
 
 - Platform outage cannot block collection because the reference sensor makes no network call.
