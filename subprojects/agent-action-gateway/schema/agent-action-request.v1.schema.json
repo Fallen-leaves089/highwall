@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:highwall:agent-action:v1:request",
+  "title": "HighWall Agent Action Request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tenant_id",
+    "agent_id",
+    "agent_version",
+    "session_id",
+    "principal_id",
+    "tool_id",
+    "operation",
+    "resource",
+    "destination",
+    "data_classification",
+    "risk"
+  ],
+  "properties": {
+    "schema_version": {"const": "highwall.agent-action.v1"},
+    "tenant_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "agent_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "agent_version": {"type": "string", "minLength": 1, "maxLength": 128},
+    "session_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "principal_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "tool_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "operation": {"type": "string", "minLength": 1, "maxLength": 128},
+    "resource": {"type": "string", "minLength": 1, "maxLength": 2048},
+    "destination": {"type": "string", "minLength": 1, "maxLength": 2048},
+    "data_classification": {"type": "string", "minLength": 1, "maxLength": 128},
+    "risk": {"enum": ["low", "medium", "high", "critical"]}
+  }
+}

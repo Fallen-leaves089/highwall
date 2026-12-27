@@ -1,6 +1,6 @@
 # HighWall 子项目
 
-本目录存放与 HighWall 同仓库、但可以独立安装和测试的子系统。当前包含 L4Wall `0.1.0`、L5Wall `0.2.1`、原生核心 `0.13.0-dev0` 和 APT Platform M1 参考实现 `0.1.0.dev0`。
+本目录存放与 HighWall 同仓库、但可以独立安装和测试的子系统。当前包含 L4Wall `0.1.0`、L5Wall `0.2.1`、原生核心 `0.13.0-dev0`、APT Platform M1 参考实现 `0.1.0.dev0` 和 Agent Action Gateway 策略内核 `0.1.0`。
 
 ## APT Platform
 
@@ -14,6 +14,21 @@ python -m mypy
 ```
 
 平台边界见 [`../docs/APT-PLATFORM-ARCHITECTURE.md`](../docs/APT-PLATFORM-ARCHITECTURE.md) 和 [`platform/README.md`](platform/README.md)。
+
+## Agent Action Gateway
+
+`agent-action-gateway/` 是独立的 Rust 确定性策略内核，用于在 Agent 工具调用前执行
+默认拒绝、租户/风险限制、allow/deny/require_approval、固定策略哈希和哈希链审计。
+它不依赖 HighWall Platform、网络监听器或 Python；只有退出码 0 才允许工具网关继续执行。
+当前是策略与证据内核，尚未替代 MCP/HTTP/Shell 工具代理、审批存储或完整行为检测。
+
+```powershell
+cd subprojects/agent-action-gateway
+cargo test --locked
+cargo build --release --locked
+```
+
+边界和验证见 [`../docs/APT-M7-AGENT-ACTION-GATEWAY.md`](../docs/APT-M7-AGENT-ACTION-GATEWAY.md)。
 
 ## L4Wall
 

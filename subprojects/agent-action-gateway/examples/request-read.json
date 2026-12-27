@@ -1,0 +1,14 @@
+{
+  "schema_version": "highwall.agent-action.v1",
+  "tenant_id": "tenant-demo",
+  "agent_id": "research-agent",
+  "agent_version": "1.2.0",
+  "session_id": "session-001",
+  "principal_id": "user:alice",
+  "tool_id": "filesystem",
+  "operation": "read",
+  "resource": "/srv/docs/report.txt",
+  "destination": "local",
+  "data_classification": "internal",
+  "risk": "low"
+}
