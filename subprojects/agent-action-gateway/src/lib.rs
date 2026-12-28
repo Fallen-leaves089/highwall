@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
+pub mod mcp;
+
 pub const REQUEST_SCHEMA: &str = "highwall.agent-action.v1";
 pub const POLICY_SCHEMA: &str = "highwall.agent-policy.v1";
 pub const DECISION_SCHEMA: &str = "highwall.agent-decision.v1";

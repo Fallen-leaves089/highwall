@@ -17,7 +17,8 @@ python -m mypy
 
 ## Agent Action Gateway
 
-`agent-action-gateway/` 是独立的 Rust 确定性策略内核和最小本地命令代理，用于在 Agent
+`agent-action-gateway/` 是独立的 Rust 确定性策略内核、最小本地命令代理和 MCP stdio
+工具代理，用于在 Agent
 工具调用前执行默认拒绝、租户/风险限制、allow/deny/require_approval、固定策略哈希和
 哈希链审计。`execute` 只在 allow 且可执行文件 SHA-256 与策略绑定时启动本地进程。
 它不依赖 HighWall Platform、网络监听器或 Python。

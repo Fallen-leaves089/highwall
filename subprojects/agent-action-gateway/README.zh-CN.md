@@ -15,7 +15,9 @@
 必须固定可执行文件 SHA-256，程序路径必须是绝对路径。拒绝、待审批、错误规则或未绑定执行
 文件的 allow 都不会启动子进程。
 
-0.1.0 还不是 MCP/HTTP 代理或操作系统沙箱。未经过该网关的直接工具入口仍可绕过。
+`mcp-proxy` 已提供 MCP stdio 代理：只拦截 `tools/call`，由管理员维护的工具映射生成
+ActionRequest，只有 allow 才转发给下游 MCP server，其他合法 JSON-RPC 消息原样透传。
+0.1.0 仍不是 HTTP 代理或操作系统沙箱；直接可调用的工具入口仍可绕过。
 
 ## 安全不变量
 
@@ -42,7 +44,7 @@ cargo build --release --locked
 
 ## 当前未完成
 
-- 尚未代理真实 MCP/HTTP/Shell/云 API 调用，只提供可强制执行的内核。
+- MCP stdio `tools/call` 已代理；Streamable HTTP/SSE MCP、其他 MCP 方法及云 API 尚未代理。
 - 本地命令参数尚未逐项策略匹配；只能绑定参数不会绕过审查操作的窄用途可执行文件，禁止
   把通用 Shell 或脚本解释器绑定为宽泛 allow。
 - 审批 ID 可稳定生成，但审批存储和审批人身份绑定仍需实现。

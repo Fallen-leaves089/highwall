@@ -23,7 +23,8 @@
 
 ## Not Yet Covered
 
-- A local command execution broker is included, but no MCP or HTTP protocol adapter is yet.
+- Local command execution and MCP stdio `tools/call` mediation are included; HTTP/SSE MCP
+  and other protocol transports are not yet implemented.
 - No model/prompt content classifier is used; such signals are advisory and not a substitute
   for this deterministic policy check.
 - No stateful per-session call, token, cost, or egress budget yet.

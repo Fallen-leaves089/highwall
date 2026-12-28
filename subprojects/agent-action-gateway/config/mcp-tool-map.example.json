@@ -1,0 +1,26 @@
+{
+  "schema_version": "highwall.mcp-action-map.v1",
+  "tools": {
+    "filesystem": {
+      "operation": "read",
+      "risk": "low",
+      "destination": "local",
+      "data_classification": "internal",
+      "resource_argument": "path"
+    },
+    "http": {
+      "operation": "post",
+      "risk": "high",
+      "destination": "external",
+      "data_classification": "confidential",
+      "resource_argument": "url"
+    },
+    "shell": {
+      "operation": "disable_security",
+      "risk": "high",
+      "destination": "local",
+      "data_classification": "internal",
+      "fixed_resource": "host-local"
+    }
+  }
+}

@@ -7,6 +7,8 @@
 3. For local commands, invoke `agent-action-gateway execute ... -- <absolute-program>` so the
    gateway owns the spawn. For remote tools, use `evaluate` only inside a broker that cannot
    call the tool by any other path.
+   For MCP stdio servers, invoke `mcp-proxy` with an administrator-owned tool map and make
+   the direct downstream server unavailable to the agent.
 4. Only exit `0` may continue/execute. Exit `2` is denied, exit `3` enters approval, exit `1`
    fails closed as a gateway error.
 5. Preserve stdout decision evidence and ship the audit record outside the agent trust

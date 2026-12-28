@@ -2,18 +2,20 @@
   "schema_version": "highwall.agent-defense.project.v1",
   "id": "highwall-agent-action-gateway",
   "version": "0.1.0",
-  "status": "policy-kernel-and-local-command-broker-reference",
+  "status": "policy-kernel-command-and-mcp-stdio-proxy-reference",
   "license": "Apache-2.0",
   "runtime": {
     "language": "Rust",
     "binary": "agent-action-gateway",
     "network_listener": false,
     "local_command_execution": true,
+    "mcp_stdio_proxy": true,
     "requires_highwall_platform": false
   },
   "schemas": {
     "request": "schema/agent-action-request.v1.schema.json",
     "policy": "schema/agent-policy.v1.schema.json",
+    "tool_map": "config/mcp-tool-map.example.json",
     "decision": "highwall.agent-decision.v1",
     "audit": "highwall.agent-decision-audit.v1"
   },

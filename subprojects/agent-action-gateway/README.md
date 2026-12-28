@@ -17,7 +17,11 @@ local program when the decision is `allow`. The matched allow rule must pin the 
 SHA-256 and the program path must be absolute. Deny, approval-required, policy errors, and
 unbound allow rules never start the child process.
 
-This is not yet an MCP/HTTP proxy or OS sandbox. High-impact tool actions must be changed to
+The `mcp-proxy` command wraps a downstream MCP stdio server. It forwards only JSON-RPC
+`tools/call` requests that pass the trusted tool map, policy, and audit path; other valid
+JSON-RPC messages pass through unchanged.
+
+This is not yet an HTTP proxy or OS sandbox. High-impact tool actions must be changed to
 route through this binary; tools that remain directly callable by the agent can bypass it.
 
 ## Security Invariants
@@ -76,6 +80,25 @@ The matched allow rule must contain the approved executable's `executable_sha256
 Do not bind general-purpose shells, script interpreters, or tools whose arguments can change
 the operation to a broad allow rule.
 
+MCP stdio proxy:
+
+```powershell
+& .\target\release\agent-action-gateway.exe mcp-proxy `
+  --policy $policy `
+  --policy-sha256 $hash `
+  --audit .\audit\mcp-decisions.jsonl `
+  --tool-map .\config\mcp-tool-map.example.json `
+  --tenant-id tenant-demo `
+  --agent-id research-agent `
+  --agent-version 1.0.0 `
+  --session-id session-001 `
+  --principal-id user:alice `
+  -- C:\ApprovedMcpServers\tools-server.exe --stdio
+```
+
+See [docs/MCP-PROXY.md](docs/MCP-PROXY.md) for trusted tool mapping, JSON-RPC errors, and
+transport limits.
+
 ## Policy Examples
 
 - `examples/request-read.json`: internal documentation read -> `allow`.
@@ -89,7 +112,8 @@ Policy matching and precedence are specified in
 
 ## Current Limitations
 
-- No listener, model call, MCP/HTTP proxy, or credential storage is implemented here.
+- No listener, model call, HTTP proxy, or credential storage is implemented here.
+- MCP stdio `tools/call` mediation is implemented; Streamable HTTP/SSE transport is not.
 - Local command arguments are not policy-matched yet; bind only narrow-purpose executables
   whose invocation cannot escape the reviewed operation.
 - Approval ID generation is deterministic; an approval store and responder identity binding

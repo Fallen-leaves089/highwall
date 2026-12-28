@@ -1,11 +1,16 @@
+use agent_action_gateway::mcp::{
+    run_stdio_proxy, McpToolMap, ProxyContext, ProxyIdentity, MAX_MCP_LINE_BYTES,
+};
 use agent_action_gateway::{
     append_audit, evaluate, policy_sha256, verify_audit_file, Effect, GatewayError,
     MAX_POLICY_BYTES, MAX_REQUEST_BYTES,
 };
 use std::env;
 use std::fs;
+use std::io::{self, BufReader};
 use std::path::PathBuf;
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::{Arc, Mutex};
 
 fn usage() -> &'static str {
     "agent-action-gateway 0.1.0\n\
@@ -13,6 +18,7 @@ fn usage() -> &'static str {
      Commands:\n\
        evaluate --policy <file> --request <file> --policy-sha256 <hex> --audit <file>\n\
        execute --policy <file> --request <file> --policy-sha256 <hex> --audit <file> -- <program> [args...]\n\
+       mcp-proxy --policy <file> --policy-sha256 <hex> --audit <file> --tool-map <file> --tenant-id <id> --agent-id <id> --agent-version <version> --session-id <id> --principal-id <id> -- <mcp-server> [args...]\n\
        verify-audit --audit <file>\n\
        hash-policy --policy <file>\n\
      \n\
@@ -59,6 +65,32 @@ fn split_execute_args(args: &[String]) -> Result<(ParsedFlags, Vec<String>), Str
     let command = args[separator + 1..].to_vec();
     if command.is_empty() {
         return Err("execute requires a tool program after --".to_string());
+    }
+    Ok((flags, command))
+}
+
+fn split_proxy_args(args: &[String]) -> Result<(ParsedFlags, Vec<String>), String> {
+    let separator = args
+        .iter()
+        .position(|value| value == "--")
+        .ok_or_else(|| "mcp-proxy requires -- followed by the MCP server".to_string())?;
+    let flags = parse_flags(
+        &args[..separator],
+        &[
+            "--policy",
+            "--policy-sha256",
+            "--audit",
+            "--tool-map",
+            "--tenant-id",
+            "--agent-id",
+            "--agent-version",
+            "--session-id",
+            "--principal-id",
+        ],
+    )?;
+    let command = args[separator + 1..].to_vec();
+    if command.is_empty() {
+        return Err("mcp-proxy requires an MCP server after --".to_string());
     }
     Ok((flags, command))
 }
@@ -188,6 +220,71 @@ fn run() -> Result<ExitCode, GatewayError> {
                 return Ok(decision_exit_code(decision.decision));
             }
             let status = Command::new(&command[0]).args(&command[1..]).status()?;
+            let code = status.code().unwrap_or(1);
+            Ok(ExitCode::from((code & 0xff) as u8))
+        }
+        "mcp-proxy" => {
+            let (flags, command) =
+                split_proxy_args(&args[1..]).map_err(GatewayError::Validation)?;
+            let policy_path =
+                PathBuf::from(flag(&flags, "--policy").map_err(GatewayError::Validation)?);
+            let audit_path =
+                PathBuf::from(flag(&flags, "--audit").map_err(GatewayError::Validation)?);
+            let tool_map_path =
+                PathBuf::from(flag(&flags, "--tool-map").map_err(GatewayError::Validation)?);
+            let expected_hash =
+                flag(&flags, "--policy-sha256").map_err(GatewayError::Validation)?;
+
+            let policy_bytes = read_bounded(&policy_path, MAX_POLICY_BYTES, "policy")?;
+            let actual_hash = policy_sha256(&policy_bytes);
+            if actual_hash != expected_hash.to_ascii_lowercase() {
+                return Err(GatewayError::PolicyHashMismatch);
+            }
+            let policy: agent_action_gateway::Policy = serde_json::from_slice(&policy_bytes)?;
+            let map_bytes = read_bounded(&tool_map_path, MAX_REQUEST_BYTES, "tool map")?;
+            let tool_map: McpToolMap = serde_json::from_slice(&map_bytes)?;
+            tool_map.validate()?;
+            let identity = ProxyIdentity {
+                tenant_id: flag(&flags, "--tenant-id").map_err(GatewayError::Validation)?,
+                agent_id: flag(&flags, "--agent-id").map_err(GatewayError::Validation)?,
+                agent_version: flag(&flags, "--agent-version").map_err(GatewayError::Validation)?,
+                session_id: flag(&flags, "--session-id").map_err(GatewayError::Validation)?,
+                principal_id: flag(&flags, "--principal-id").map_err(GatewayError::Validation)?,
+            };
+            identity.validate()?;
+
+            let mut child = Command::new(&command[0])
+                .args(&command[1..])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()?;
+            let server_input = child.stdin.take().ok_or_else(|| {
+                GatewayError::Validation("MCP server stdin unavailable".to_string())
+            })?;
+            let server_output = child.stdout.take().ok_or_else(|| {
+                GatewayError::Validation("MCP server stdout unavailable".to_string())
+            })?;
+            let client_output: Arc<Mutex<Box<dyn io::Write + Send>>> =
+                Arc::new(Mutex::new(Box::new(io::stdout())));
+            let proxy_result = run_stdio_proxy(
+                BufReader::new(io::stdin()),
+                server_input,
+                BufReader::with_capacity(MAX_MCP_LINE_BYTES.min(64 * 1024), server_output),
+                client_output,
+                ProxyContext {
+                    policy: &policy,
+                    tool_map: &tool_map,
+                    identity: &identity,
+                    policy_sha256: &actual_hash,
+                    audit_path: &audit_path,
+                },
+            );
+            if proxy_result.is_err() {
+                let _ = child.kill();
+            }
+            let status = child.wait()?;
+            proxy_result?;
             let code = status.code().unwrap_or(1);
             Ok(ExitCode::from((code & 0xff) as u8))
         }
