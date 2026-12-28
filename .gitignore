@@ -7,6 +7,11 @@ dist/
 *.egg-info/
 config.local.json
 audit.jsonl*
+/.runtime-platform/
+*.sqlite3
+*.sqlite3-*
+/subprojects/platform/events.jsonl
+/subprojects/platform/exported.jsonl
 *.log
 certs/
 *.pem
@@ -29,3 +34,11 @@ subprojects/native-core/target/
 subprojects/native-core/target-*/
 vendor/h3/target/
 vendor/h3-quinn/target/
+
+# Workbench console: dependencies, build output and end-to-end artifacts are
+# never committed.
+node_modules/
+subprojects/platform/console/playwright-artifacts/
+subprojects/platform/console/playwright-report/
+subprojects/platform/console/test-results/
+subprojects/platform/console/coverage/

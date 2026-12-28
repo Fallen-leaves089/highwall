@@ -86,11 +86,15 @@ class Runtime:
         previous: "Runtime | None" = None,
     ) -> "Runtime":
         resolved_token = validate_admin_token(admin_token) if admin_token is not None else load_admin_token(config)
-        if previous is not None and previous.config.audit == config.audit:
+        if (
+            previous is not None
+            and previous.config.audit == config.audit
+            and previous.config.mode == config.mode
+        ):
             audit = previous.audit
         else:
             try:
-                audit = AuditLogger(config.audit)
+                audit = AuditLogger(config.audit, config.mode)
             except OSError as exc:
                 raise ConfigError("audit log path is not usable") from exc
         metrics = previous.metrics if previous is not None else Metrics()

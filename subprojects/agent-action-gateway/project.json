@@ -1,0 +1,43 @@
+{
+  "schema_version": "highwall.agent-defense.project.v1",
+  "id": "highwall-agent-action-gateway",
+  "version": "0.1.0",
+  "status": "policy-kernel-command-and-mcp-stdio-proxy-reference",
+  "license": "Apache-2.0",
+  "relationship": {
+    "parent_project": "https://github.com/Fallen-leaves089/highwall",
+    "parent_path": "subprojects/agent-action-gateway",
+    "role": "AI-orchestrated ATP execution-control module",
+    "is_product_core": false
+  },
+  "runtime": {
+    "language": "Rust",
+    "binary": "agent-action-gateway",
+    "network_listener": false,
+    "local_command_execution": true,
+    "mcp_stdio_proxy": true,
+    "requires_highwall_platform": false
+  },
+  "schemas": {
+    "request": "schema/agent-action-request.v1.schema.json",
+    "policy": "schema/agent-policy.v1.schema.json",
+    "tool_map": "config/mcp-tool-map.example.json",
+    "decision": "highwall.agent-decision.v1",
+    "audit": "highwall.agent-decision-audit.v1"
+  },
+  "security_invariants": [
+    "default deny",
+    "deny overrides allow and approval",
+    "policy SHA-256 must be pinned",
+    "unknown request and policy fields rejected",
+    "resource values stored as hashes in audit",
+    "audit is sequential hash-chained and single-writer locked",
+    "local execution requires the matched allow rule to pin executable SHA-256"
+  ],
+  "exit_codes": {
+    "allow": 0,
+    "validation_or_operational_error": 1,
+    "deny": 2,
+    "require_approval": 3
+  }
+}

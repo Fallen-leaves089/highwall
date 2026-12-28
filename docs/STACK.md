@@ -371,6 +371,7 @@ Python `Dockerfile` 只包含 Python H1 基线；`Dockerfile.native` 才包含 R
 | L5Wall 子项目 | 已实现 C1 | 42 个测试通过；回环 H1 桥接、瞬时监听错误退避和有界优雅排空，不声明 H2/H3 |
 | H2/H3/WebSocket/gRPC | 原生 C3，部分 C4 未覆盖 | H1/H2/H3 请求/响应、有界正文、压缩、trailers 和 gRPC 有测试；r5 定向关闭 HWA-08/09/10，r6 在窄范围关闭 HWA-11；真实 WebSocket 端到端、QPACK 阻塞和流式背压饱和仍待补 |
 | 标准容器拓扑攻防验收 | 基础 HTTP 拓扑已验收；完整攻防未验证 | `deploy/standard/verify.py` 已通过边缘转发、XFF 清洗和端口不发布检查；TLS、HTTP/2、WebSocket 真实拓扑攻防未验证 |
+| L7 肉鸡 DDoS 主动减载 | 已实现 | HighWall 五信号持续过载后可按预算进入 shedding，只放行定频探测并返回 503/Retry-After；保护进程与上游，不替代带宽清洗 |
 | DSH 独立安全验收 | r5/r6 定向关闭 8/8，完整验收未完成 | 首轮 0 Critical / 0 High / 3 Medium / 8 Low / 3 信息项；r5 的 HWA-01/02/03/07/08/09/10 定向关闭，HWA-11 在 r6 窄范围关闭；HWA-04/05/06 仅由维护者 r7 回归，仍未经 DSH 独立复测；H3 绕过 L4Wall、封禁后握手成本、完整 WS/gRPC/流控/管理面等仍未关闭 |
 | L4Wall 子项目迁移 | 已完成 | `subprojects/l4wall` |
 | 标准部署骨架 | 已提供且基础验收通过 | Docker Compose/HAProxy/HighWall 示例；标准栈容器化启动和验收通过，完整攻击矩阵仍未完成 |

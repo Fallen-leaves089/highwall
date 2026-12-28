@@ -799,6 +799,7 @@ class ProxyHandler(socketserver.BaseRequestHandler):
         threat_alert: dict | None = None
         tarpit_acquired = False
         ddos_alerts: list[dict] = []
+        ddos_shed = False
         started = time.monotonic()
         metrics.inc("active_requests")
 
@@ -836,6 +837,10 @@ class ProxyHandler(socketserver.BaseRequestHandler):
                 outcome_text = "blocked"
                 metrics.inc("threat_blocked_total")
                 metrics.inc("blocked_total")
+            elif ddos_shed:
+                event = "ddos_shed"
+                outcome_text = "shed"
+                metrics.inc("ddos_shed_total")
             elif forwarded:
                 metrics.inc("allowed_total")
                 if threat_delay_ms:
@@ -991,6 +996,25 @@ class ProxyHandler(socketserver.BaseRequestHandler):
                 raise ServiceUnavailable("audit log is unavailable", rule_id="HW-AUDIT-1001")
             phase = "rate_limit"
             client_ip = resolve_client_ip(head, policy)
+            if runtime.ddos_detector is not None:
+                runtime.ddos_detector.record_request(
+                    connection_load=self.server.connection_load()
+                )
+                ddos_result = runtime.ddos_detector.evaluate()
+                for alert in ddos_result.alerts:
+                    ddos_alerts.append(alert)
+                if ddos_result.containment_required:
+                    if runtime.ddos_detector.allow_containment_probe():
+                        metrics.inc("ddos_probe_admitted_total")
+                    else:
+                        ddos_shed = True
+                        phase = "ddos_shed"
+                        ddos_exc = ServiceUnavailable(
+                            "L7 DDoS load shedding is active",
+                            rule_id="HW-DDOS-1002",
+                        )
+                        ddos_exc.retry_after = runtime.config.ddos_detection.shed_retry_after_seconds
+                        raise ddos_exc
             for banner in (runtime.auto_ban, runtime.honeypot_ban):
                 if banner is None:
                     continue
@@ -1016,11 +1040,6 @@ class ProxyHandler(socketserver.BaseRequestHandler):
                     exc = TooManyRequests("global rate limit exceeded", rule_id="HW-RATE-1002")
                     exc.retry_after = decision.retry_after
                     raise exc
-            if runtime.ddos_detector is not None:
-                runtime.ddos_detector.record_request(connection_load=self.server.connection_load())
-                ddos_result = runtime.ddos_detector.evaluate()
-                for alert in ddos_result.alerts:
-                    ddos_alerts.append(alert)
             live_honeypot = self.server.honeypot_backend is not None
             if runtime.threat_detector is not None and not live_honeypot:
                 assessment = runtime.threat_detector.assess(

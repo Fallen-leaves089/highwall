@@ -1,0 +1,12 @@
+*
+!subprojects/platform/
+!subprojects/platform/**
+
+subprojects/platform/**/__pycache__
+subprojects/platform/**/*.pyc
+subprojects/platform/**/.mypy_cache
+subprojects/platform/**/.ruff_cache
+subprojects/platform/**/.pytest_cache
+subprojects/platform/**/build
+subprojects/platform/**/dist
+subprojects/platform/**/*.egg-info

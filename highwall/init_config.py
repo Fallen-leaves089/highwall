@@ -11,7 +11,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Iterable
 
-from .config import ConfigError, parse_config
+from .config import COMPATIBILITY_MODES, ConfigError, parse_config
 from .honeypot_templates import expand_honeypot_presets
 
 _ALLOWED_UPSTREAM_SCHEMES = {"http", "https"}
@@ -47,6 +47,13 @@ def parse_upstream_url(value: str) -> tuple[str, str, int]:
     return scheme, host, port
 
 
+def normalize_mode(value: str) -> str:
+    mode = value.strip().lower().replace("-", "_")
+    if mode not in COMPATIBILITY_MODES:
+        raise ConfigError("mode must be strict or business_compatible")
+    return mode
+
+
 def build_initial_config(
     *,
     upstream_scheme: str,
@@ -57,6 +64,7 @@ def build_initial_config(
     allowed_hosts: Iterable[str],
     allowed_methods: Iterable[str],
     honeypot_presets: Iterable[str],
+    mode: str = "strict",
     audit_path: str = "audit.jsonl",
     base_dir: Path | str = ".",
 ) -> dict[str, Any]:
@@ -67,6 +75,8 @@ def build_initial_config(
         raise ConfigError("at least one allowed host is required")
     methods = tuple(method.upper() for method in allowed_methods)
     presets = tuple(honeypot_presets)
+    normalized_mode = normalize_mode(mode)
+    business_compatible = normalized_mode == "business_compatible"
     if presets:
         try:
             expanded = expand_honeypot_presets(presets)
@@ -84,6 +94,7 @@ def build_initial_config(
 
     data: dict[str, Any] = {
         "version": 1,
+        "mode": normalized_mode,
         "server": {
             "listen_host": listen_host,
             "listen_port": listen_port,
@@ -108,20 +119,21 @@ def build_initial_config(
             "allowed_hosts": list(hosts),
             "allowed_methods": list(methods),
             "allowed_path_prefixes": ["/"],
-            "allow_path_parameters": False,
-            "allow_trailing_dot_or_space": False,
+            "allow_path_parameters": business_compatible,
+            "allow_trailing_dot_or_space": business_compatible,
             "read_only": False,
             "waf_enabled": True,
-            "waf_mode": "block",
+            "waf_mode": "detect" if business_compatible else "block",
             "waf_rules": ["sqli", "xss", "traversal", "cmdi", "jndi", "ssrf"],
-            "response_scan_mode": "block",
+            "response_scan_mode": "detect" if business_compatible else "block",
             "response_scan_headers": True,
+            "response_integrity_mode": "detect" if business_compatible else "off",
             "honeypot": honeypot,
         },
         "audit": {"path": audit_path, "path_mode": "redact", "on_write_failure": "fail_closed"},
         "admin": {"enabled": False},
         "threat_detection": {
-            "enabled": False,
+            "enabled": business_compatible,
             "mode": "monitor",
             "agent_mode": "score",
             "containment_seconds": 300,
@@ -147,11 +159,14 @@ def update_config_data(
     honeypot_presets: Iterable[str] | None = None,
     disable_honeypot: bool = False,
     audit_path: str | None = None,
+    mode: str | None = None,
     base_dir: Path | str = ".",
 ) -> dict[str, Any]:
     """Merge explicit deployment fields into an existing configuration."""
 
     data = copy.deepcopy(base)
+    if mode is not None:
+        data["mode"] = normalize_mode(mode)
     upstream_values = (upstream_scheme, upstream_host, upstream_port)
     if any(value is not None for value in upstream_values):
         if any(value is None for value in upstream_values):

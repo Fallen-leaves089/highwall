@@ -32,6 +32,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.server.listen_port, 18090)
         self.assertEqual(config.server.max_connections_per_ip, 16)
         self.assertEqual(config.server.shutdown_timeout, 30.0)
+        self.assertEqual(config.mode, "strict")
         self.assertEqual(config.policy.allowed_hosts, ("example.test",))
         self.assertFalse(config.admin.enabled)
         self.assertTrue(config.policy.reject_encoded_separators)
@@ -47,6 +48,48 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.rate_limit.auto_ban_threshold, 500)
         self.assertEqual(config.rate_limit.auto_ban_window, 60.0)
         self.assertEqual(config.rate_limit.auto_ban_seconds, 300.0)
+
+    def test_business_compatible_mode_applies_legacy_defaults_when_omitted(self) -> None:
+        data = minimal()
+        data["mode"] = "business-compatible"
+        config = parse_config(data)
+        self.assertEqual(config.mode, "business_compatible")
+        self.assertTrue(config.policy.allow_path_parameters)
+        self.assertTrue(config.policy.allow_trailing_dot_or_space)
+        self.assertEqual(config.policy.waf_mode, "detect")
+        self.assertEqual(config.policy.response_scan_mode, "detect")
+        self.assertEqual(config.policy.response_integrity_mode, "detect")
+        self.assertTrue(config.threat_detection.enabled)
+        self.assertEqual(config.threat_detection.mode, "monitor")
+        self.assertTrue(config.policy.reject_encoded_separators)
+        self.assertEqual(config.audit.on_write_failure, "fail_closed")
+
+    def test_business_compatible_mode_preserves_explicit_hardening(self) -> None:
+        data = minimal()
+        data["mode"] = "business_compatible"
+        data["policy"].update(
+            {
+                "allow_path_parameters": False,
+                "allow_trailing_dot_or_space": False,
+                "waf_mode": "block",
+                "response_scan_mode": "block",
+                "response_integrity_mode": "block",
+            }
+        )
+        data["threat_detection"] = {"enabled": False}
+        config = parse_config(data)
+        self.assertFalse(config.policy.allow_path_parameters)
+        self.assertFalse(config.policy.allow_trailing_dot_or_space)
+        self.assertEqual(config.policy.waf_mode, "block")
+        self.assertEqual(config.policy.response_scan_mode, "block")
+        self.assertEqual(config.policy.response_integrity_mode, "block")
+        self.assertFalse(config.threat_detection.enabled)
+
+    def test_unknown_mode_is_rejected(self) -> None:
+        data = minimal()
+        data["mode"] = "permissive"
+        with self.assertRaisesRegex(ConfigError, "root.mode"):
+            parse_config(data)
 
     def test_audit_and_agent_modes_are_validated(self) -> None:
         cases = (

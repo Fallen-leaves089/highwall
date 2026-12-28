@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:highwall:source:edr:process:1",
+  "title": "HighWall Windows process sensor event",
+  "description": "One UTF-8 NDJSON record emitted by the standalone Windows process sensor.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "source_event_id",
+    "observed_at",
+    "event_type",
+    "asset_id",
+    "device_id",
+    "user_id",
+    "parent_name",
+    "process_name",
+    "command_line_hash",
+    "technique_candidates"
+  ],
+  "properties": {
+    "source_event_id": {
+      "type": "string",
+      "pattern": "^winproc-[0-9a-f]{12}-[0-9]+-[0-9]{17}$"
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "event_type": {
+      "const": "process_activity"
+    },
+    "asset_id": {
+      "type": "string",
+      "pattern": "^asset-windows-[0-9a-f]{12}$"
+    },
+    "device_id": {
+      "type": "string",
+      "pattern": "^win-[0-9a-f]{16}$"
+    },
+    "user_id": {
+      "type": "string",
+      "pattern": "^(?:user-[0-9a-f]{16})?$"
+    },
+    "parent_name": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9._+-]{1,256})?$"
+    },
+    "process_name": {
+      "type": "string",
+      "pattern": "^(?:[a-z0-9._+-]{1,256})?$"
+    },
+    "command_line_hash": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{64})?$"
+    },
+    "technique_candidates": {
+      "type": "array",
+      "maxItems": 0,
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

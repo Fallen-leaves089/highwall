@@ -1,0 +1,14 @@
+{
+  "schema_version": "highwall.agent-action.v1",
+  "tenant_id": "tenant-demo",
+  "agent_id": "research-agent",
+  "agent_version": "1.2.0",
+  "session_id": "session-001",
+  "principal_id": "user:alice",
+  "tool_id": "http",
+  "operation": "post",
+  "resource": "/api/export",
+  "destination": "external",
+  "data_classification": "confidential",
+  "risk": "high"
+}

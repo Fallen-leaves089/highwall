@@ -72,6 +72,24 @@ class ConfigAuditTests(unittest.TestCase):
 
         self.assertEqual(warnings, ())
 
+    def test_business_compatible_mode_records_accepted_path_risk(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = base_config(
+                Path(directory),
+                9000,
+                overrides={"mode": "business_compatible"},
+            )
+            findings = {warning.path: warning for warning in audit_config(config)}
+
+        self.assertEqual(findings["mode"].severity, "medium")
+        self.assertEqual(
+            findings["policy.allow_path_parameters"].severity, "medium"
+        )
+        self.assertEqual(
+            findings["policy.allow_trailing_dot_or_space"].severity, "medium"
+        )
+        self.assertNotIn("policy.waf_mode", findings)
+
 
 if __name__ == "__main__":
     unittest.main()

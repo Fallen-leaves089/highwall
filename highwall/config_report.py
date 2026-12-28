@@ -61,6 +61,7 @@ def build_config_report(config: Config) -> dict[str, Any]:
     return {
         "source": str(config.source) if config.source is not None else None,
         "version": config.version,
+        "mode": config.mode,
         "server": {
             "listen_host": config.server.listen_host,
             "listen_port": config.server.listen_port,
@@ -233,6 +234,10 @@ def build_config_report(config: Config) -> dict[str, Any]:
             "cooldown_seconds": config.ddos_detection.cooldown_seconds,
             "escalation_seconds": config.ddos_detection.escalation_seconds,
             "recovery_seconds": config.ddos_detection.recovery_seconds,
+            "shed_when_triggered": config.ddos_detection.shed_when_triggered,
+            "shed_after_seconds": config.ddos_detection.shed_after_seconds,
+            "probe_interval_seconds": config.ddos_detection.probe_interval_seconds,
+            "shed_retry_after_seconds": config.ddos_detection.shed_retry_after_seconds,
         },
         "alerting": {
             "enabled": config.alerting.enabled,

@@ -154,6 +154,17 @@ def _global_findings(
         new = _value(after, path)
         return (old, new) if old != new else None
 
+    pair = changed("mode")
+    if pair and pair[0] == "strict" and pair[1] == "business_compatible":
+        regressions.append(
+            _finding(
+                "mode",
+                "high",
+                "business compatibility mode was enabled; legacy business defaults accept additional path ambiguity",
+                *pair,
+            )
+        )
+
     pair = changed("server.tls.enabled")
     if pair and pair[0] is True and pair[1] is False:
         regressions.append(_finding("server.tls.enabled", "high", "TLS was disabled for the listener", *pair))
@@ -293,6 +304,17 @@ def _global_findings(
     pair = changed("ddos_detection.enabled")
     if pair and pair[0] is True and pair[1] is False:
         regressions.append(_finding("ddos_detection.enabled", "high", "L7 DDoS detection was disabled", *pair))
+
+    pair = changed("ddos_detection.shed_when_triggered")
+    if pair and pair[0] is True and pair[1] is False:
+        regressions.append(
+            _finding(
+                "ddos_detection.shed_when_triggered",
+                "high",
+                "active L7 DDoS load shedding was disabled",
+                *pair,
+            )
+        )
 
     pair = changed("alerting.enabled")
     if pair and pair[0] is True and pair[1] is False:

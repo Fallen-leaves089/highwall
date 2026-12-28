@@ -368,6 +368,65 @@ class ProxyIntegrationTests(unittest.TestCase):
             self.assertTrue(header_values(second[1], "Retry-After"))
             self.assertEqual(len(self.stub.state.snapshot()), 1)
 
+    def test_escalated_ddos_guard_sheds_with_bounded_probes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config = base_config(
+                Path(directory),
+                self.stub.port,
+                overrides={
+                    "ddos_detection": {
+                        "enabled": True,
+                        "window_seconds": 5,
+                        "request_rate_threshold": 0.5,
+                        "connection_saturation": 0.8,
+                        "min_signals": 2,
+                        "shed_when_triggered": True,
+                        "shed_after_seconds": 1,
+                        "probe_interval_seconds": 2,
+                        "shed_retry_after_seconds": 3,
+                        "recovery_seconds": 5,
+                    }
+                },
+            )
+            clock = [100.0]
+            with GatewayHarness(config) as gateway:
+                detector = gateway.runtime.ddos_detector
+                self.assertIsNotNone(detector)
+                assert detector is not None
+                detector._clock = lambda: clock[0]
+                detector._wall_clock = lambda: 1_700_000_000 + clock[0]
+                for _ in range(3):
+                    detector.record_request(connection_load=0.9)
+                self.assertFalse(detector.evaluate().containment_required)
+                clock[0] = 102.0
+                detector.record_request(connection_load=0.9)
+                self.assertTrue(detector.evaluate().containment_required)
+
+                first = parse_response(send_raw(gateway.port, build_request()))
+                second = parse_response(send_raw(gateway.port, build_request()))
+                clock[0] = 104.0
+                third = parse_response(send_raw(gateway.port, build_request()))
+                metrics = gateway.runtime.metrics.snapshot()
+
+            audit_rows = [
+                json.loads(line)
+                for line in (Path(directory) / "audit.jsonl")
+                .read_text("utf-8")
+                .splitlines()
+            ]
+        self.assertEqual(first[0], 200)
+        self.assertEqual(second[0], 503)
+        self.assertTrue(header_values(second[1], "Retry-After"))
+        self.assertEqual(header_values(second[1], "Retry-After"), ["3"])
+        self.assertEqual(third[0], 200)
+        self.assertEqual(len(self.stub.state.snapshot()), 2)
+        self.assertEqual(metrics["ddos_shed_total"], 1)
+        self.assertEqual(metrics["ddos_probe_admitted_total"], 2)
+        shed_rows = [row for row in audit_rows if row["event"] == "ddos_shed"]
+        self.assertEqual(len(shed_rows), 1)
+        self.assertEqual(shed_rows[0]["rule_id"], "HW-DDOS-1002")
+        self.assertEqual(shed_rows[0]["status"], 503)
+
     def test_route_rate_limit_works_with_global_rate_limit_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config = base_config(

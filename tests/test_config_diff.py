@@ -78,6 +78,16 @@ class ConfigDiffTests(unittest.TestCase):
         self.assertEqual(report["exit_code"], EXIT_SECURITY_REGRESSION)
         self.assertEqual(report["security_regressions"][0]["path"], "policy.waf_enabled")
 
+    def test_enabling_business_compatibility_is_a_security_regression(self) -> None:
+        current = self.config()
+        candidate = self.config(mode="business_compatible")
+        report = build_config_diff(current, candidate)
+        self.assertEqual(report["exit_code"], EXIT_SECURITY_REGRESSION)
+        self.assertIn(
+            "mode",
+            [finding["path"] for finding in report["security_regressions"]],
+        )
+
     def test_dlp_disable_is_a_security_regression(self) -> None:
         current = self.config()
         candidate = self.config(policy={"response_scan_mode": "off"})
@@ -140,14 +150,14 @@ class ConfigDiffTests(unittest.TestCase):
         current = self.config(
             rate_limit={"enabled": True},
             threat_detection={"enabled": True},
-            ddos_detection={"enabled": True},
+            ddos_detection={"enabled": True, "shed_when_triggered": True},
             alerting={"enabled": True},
             policy={"read_only": True},
         )
         candidate = self.config(
             rate_limit={"enabled": False},
             threat_detection={"enabled": False},
-            ddos_detection={"enabled": False},
+            ddos_detection={"enabled": False, "shed_when_triggered": False},
             alerting={"enabled": False},
             policy={"read_only": False},
         )
@@ -161,6 +171,7 @@ class ConfigDiffTests(unittest.TestCase):
                 "rate_limit.enabled",
                 "threat_detection.enabled",
                 "ddos_detection.enabled",
+                "ddos_detection.shed_when_triggered",
                 "alerting.enabled",
                 "policy.read_only",
             }.issubset(paths)

@@ -159,6 +159,13 @@ python -m highwall check -c 'C:\ProgramData\HighWall\config.json' --strict
 
 高危告警包括：`policy.trusted_proxies` 非空、打开 `allow_path_parameters` 或 `allow_trailing_dot_or_space`、关闭 `reject_encoded_separators` 或 `reject_duplicate_headers`、关闭 `waf_enabled`、配置了 `integrity_pins` 但 `response_integrity_mode=off`、`audit.on_write_failure` 不是 `fail_closed`。`trusted_proxies`、`allowed_origins`、路由/全局来源 CIDR 和路径兼容开关都应按最小范围配置，并在变更后重新验证。
 
+如旧业务无法立即满足严格路径判据，可使用显式
+`mode: business_compatible`。该模式只对未显式配置的字段采用旧业务默认值；`inspect`
+会显示模式与所有有效开关，`diff` 将 `strict -> business_compatible` 列为高危回退，
+Edge 审计与 ATP 归一化事件都会携带 `compatibility_mode`。兼容模式不会关闭 WAF/响应
+扫描、审计 fail-closed、Host/ACL/速率或编码分隔符拒绝。详见
+[ATP-BUSINESS-COMPATIBILITY-MODE.md](ATP-BUSINESS-COMPATIBILITY-MODE.md)。
+
 再核对展开后的实际生效值：
 
 ```powershell

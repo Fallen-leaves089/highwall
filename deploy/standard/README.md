@@ -13,6 +13,11 @@ python verify.py
 
 演示上游只用于验收。生产必须把 `highwall/config.json` 的 `upstream.host`/`port` 改成真实上游，并收窄 `allowed_hosts`、`allowed_client_networks`、方法和路径。
 
+标准配置已启用 L7 DDoS 自动减载：过载持续 30 秒后进入 shedding，每 5 秒最多
+放行一个恢复探测，其余新请求在占用限速器和上游前返回 `503 + Retry-After`。这保护
+HighWall 与上游预算，但不会清洗到达边缘之前的带宽型肉鸡 DDoS；HAProxy 之前的容量、
+Anycast/CDN 与上游清洗接入仍是生产必需项。
+
 ## 网络与端口
 
 - 边缘：宿主 `8080`（HTTPS 配置为 `8443`）。

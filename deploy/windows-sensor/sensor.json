@@ -1,0 +1,97 @@
+{
+  "schema_version": "highwall.vendor-sensor.project.v1",
+  "id": "highwall-windows-process-sensor",
+  "display_name": "HighWall Windows Process Sensor",
+  "version": "0.1.1",
+  "status": "reference",
+  "license": "Apache-2.0",
+  "protocol": {
+    "record_type": "highwall.apt.source.edr.v1",
+    "format": "jsonl",
+    "schema": "schema/process-event.schema.json"
+  },
+  "entrypoints": {
+    "source": "src/HighWall.ProcessSensor.ps1",
+    "event_source": "src/HighWall.ProcessEventSensor.ps1",
+    "compatibility": "poll-processes.ps1",
+    "release_build": "scripts/build-release.ps1",
+    "release_artifact": "dist/HighWall.ProcessSensor.ps1",
+    "event_release_artifact": "dist/HighWall.ProcessEventSensor.ps1",
+    "release_checksums": "dist/SHA256SUMS"
+  },
+  "deployment": {
+    "source_unit": "project_bundle",
+    "release_unit": "single_file",
+    "requires_network": false,
+    "snapshot_requires_administrator": false,
+    "event_mode_requires_privileged_wmi": true
+  },
+  "runtime": {
+    "shell": "Windows PowerShell 5.1",
+    "cim_namespace": "root/cimv2",
+    "reference_platform": "Windows 11 Enterprise Evaluation 10.0.26300 x64",
+    "modes": {
+      "snapshot": {
+        "entrypoint": "dist/HighWall.ProcessSensor.ps1",
+        "requires_administrator": false,
+        "coverage": "processes still alive during each bounded snapshot"
+      },
+      "event": {
+        "entrypoint": "dist/HighWall.ProcessEventSensor.ps1",
+        "requires_administrator": true,
+        "coverage": "Win32_ProcessStartTrace process-start events, including short-lived processes",
+        "limitations": [
+          "no user or command-line hash when the process has already exited"
+        ]
+      }
+    }
+  },
+  "limits": {
+    "snapshot": {
+      "max_events": {
+        "default": 100,
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "max_output_bytes": {
+        "default": 52428800,
+        "minimum": 1048576,
+        "maximum": 1073741824
+      }
+    },
+    "event": {
+      "max_events": {
+        "default": 1000000,
+        "minimum": 1,
+        "maximum": 10000000
+      },
+      "max_wait_seconds": {
+        "default": 0,
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "max_output_bytes": {
+        "default": 52428800,
+        "minimum": 1048576,
+        "maximum": 1073741824
+      }
+    }
+  },
+  "reference_measurement": {
+    "context": "version 0.1.1; clean Windows 11 VMware guest; non-admin vendor user; first-logon snapshots",
+    "baseline_duration_ms": 7619.62,
+    "baseline_peak_working_set_bytes": 117956608,
+    "incremental_duration_ms": 4590.88,
+    "incremental_peak_working_set_bytes": 129687552,
+    "event_mode": {
+      "short_lived_probe_observed": true,
+      "output_cap_failed_closed": true,
+      "event_count": 5
+    }
+  },
+  "verification": [
+    "tests/verify-sensor.ps1",
+    "tests/adversary-simulation.ps1",
+    "tests/verify-event-sensor.ps1"
+  ]
+}

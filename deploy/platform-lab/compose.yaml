@@ -1,0 +1,171 @@
+name: highwall-platform-lab
+
+x-console-api: &console-api
+  build:
+    context: ../..
+    dockerfile: deploy/platform-lab/console-api.Dockerfile
+  profiles: ["core"]
+  restart: unless-stopped
+  environment:
+    WORKBENCH_MODE: live
+    WORKBENCH_API_LISTEN: 0.0.0.0
+    WORKBENCH_API_PORT: "8080"
+    WORKBENCH_TRUSTED_IDENTITY_HEADER: x-live-user
+    WORKBENCH_TRUSTED_TENANT_HEADER: x-forwarded-tenant
+    WORKBENCH_CLICKHOUSE_URL: http://clickhouse:8123
+    WORKBENCH_CLICKHOUSE_DATABASE: highwall
+    WORKBENCH_CLICKHOUSE_USER: highwall
+    WORKBENCH_CLICKHOUSE_PASSWORD: highwall-lab-only
+    WORKBENCH_CLICKHOUSE_ALLOW_INSECURE_HTTP: "true"
+    WORKBENCH_POSTGRES_DSN: postgresql://highwall:highwall-lab-only@postgres-primary:5432/highwall
+    WORKBENCH_AUDIT_DSN: postgresql://highwall:highwall-lab-only@postgres-primary:5432/highwall
+    WORKBENCH_RESPONSE_EXECUTOR: disabled
+  depends_on:
+    postgres-primary:
+      condition: service_healthy
+    clickhouse:
+      condition: service_healthy
+  volumes:
+    - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/backups/postgres:/backups"
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "python",
+        "-c",
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz/live', timeout=2).read()",
+      ]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 15s
+
+services:
+  postgres-primary:
+    image: postgres:18-alpine
+    container_name: highwall-lab-postgres-primary
+    profiles: ["core"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: highwall
+      POSTGRES_PASSWORD: highwall-lab-only
+      POSTGRES_DB: highwall
+      POSTGRES_REPLICATION_PASSWORD: highwall-replication-only
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      [
+        "postgres",
+        "-c",
+        "wal_level=replica",
+        "-c",
+        "max_wal_senders=10",
+        "-c",
+        "wal_keep_size=256MB",
+        "-c",
+        "hot_standby=on",
+      ]
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/postgres-primary:/var/lib/postgresql/data"
+      - "./postgres/01-replication.sh:/docker-entrypoint-initdb.d/01-replication.sh:ro"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U highwall -d highwall"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  postgres-replica:
+    image: postgres:18-alpine
+    container_name: highwall-lab-postgres-replica
+    profiles: ["core"]
+    restart: unless-stopped
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      POSTGRES_REPLICATION_PASSWORD: highwall-replication-only
+    entrypoint: ["/bin/sh", "/lab/replica-entrypoint.sh"]
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    volumes:
+      - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/postgres-replica:/var/lib/postgresql/data"
+      - "./postgres/replica-entrypoint.sh:/lab/replica-entrypoint.sh:ro"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U highwall -d highwall"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:latest
+    container_name: highwall-lab-clickhouse
+    profiles: ["core"]
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: highwall
+      CLICKHOUSE_PASSWORD: highwall-lab-only
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:18124:8123"
+    volumes:
+      - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/clickhouse-data:/var/lib/clickhouse"
+      - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/clickhouse-logs:/var/log/clickhouse-server"
+      - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/backups/clickhouse:/var/lib/clickhouse/backups"
+      - "./clickhouse/backups.xml:/etc/clickhouse-server/config.d/platform-lab-backups.xml:ro"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1'",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  console-api-1: &console-api-instance
+    <<: *console-api
+    container_name: highwall-lab-console-api-1
+
+  console-api-2:
+    <<: *console-api
+    container_name: highwall-lab-console-api-2
+
+  gateway:
+    image: haproxy:3.4-alpine
+    container_name: highwall-lab-gateway
+    profiles: ["core"]
+    restart: unless-stopped
+    depends_on:
+      console-api-1:
+        condition: service_healthy
+      console-api-2:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - "./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: highwall-lab-prometheus
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - "./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"
+      - "./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro"
+      - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/prometheus:/prometheus"
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: highwall-lab-alertmanager
+    profiles: ["observability"]
+    restart: unless-stopped
+    extra_hosts:
+      - "highwall-phone:${HIGHWALL_PHONE_ADDRESS:-127.0.0.1}"
+    ports:
+      - "127.0.0.1:19093:9093"
+    volumes:
+      - "./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"
+      - "${HIGHWALL_LAB_ROOT:-D:/highwall-runtime/platform-lab}/alertmanager:/alertmanager"

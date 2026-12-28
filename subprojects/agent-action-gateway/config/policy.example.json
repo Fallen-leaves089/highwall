@@ -1,0 +1,38 @@
+{
+  "schema_version": "highwall.agent-policy.v1",
+  "policy_id": "lab-agent-policy-v1",
+  "tenant_id": "tenant-demo",
+  "default_decision": "deny",
+  "max_risk": "high",
+  "rules": [
+    {
+      "id": "allow-internal-docs-read",
+      "effect": "allow",
+      "tools": ["filesystem"],
+      "operations": ["read"],
+      "resources": ["/srv/docs/**"],
+      "destinations": ["local"],
+      "data_classifications": ["public", "internal"],
+      "max_risk": "medium"
+    },
+    {
+      "id": "require-approval-for-external-send",
+      "effect": "require_approval",
+      "tools": ["http", "email", "file_transfer"],
+      "operations": ["send", "upload", "post"],
+      "resources": ["*"],
+      "destinations": ["external"],
+      "data_classifications": ["confidential", "restricted"],
+      "max_risk": "high"
+    },
+    {
+      "id": "deny-destructive-shell",
+      "effect": "deny",
+      "tools": ["shell"],
+      "operations": ["format", "delete_tree", "disable_security"],
+      "resources": ["*"],
+      "destinations": ["local", "remote"],
+      "data_classifications": ["*"]
+    }
+  ]
+}

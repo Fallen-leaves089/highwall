@@ -6,9 +6,21 @@
 
 HighWall 是一个**失败关闭（fail-closed）的 HTTP 应用层反向代理与防护网关**。它保留零第三方依赖的 Python HTTP/1.1 基线，同时提供 Rust 原生 B+D-4 数据面，目标是让应用入口的解析、策略、资源限制和审计可验证、可回归。
 
+## 项目主线
+
+HighWall 的主项目目标不是单个 WAF、Agent 审查器或审计日志收集器，而是建立一个能够同时防御以下三类对手的 ATP 防御体系：
+
+1. **AI 组织化的 ATP 攻击**：多 Agent 协作、机器速度侦察与漏洞尝试、凭据滥用、工具/插件/MCP 滥用、自动化横向移动和自适应绕过。
+2. **人类团队组织的 ATP 攻击**：低慢速渗透、身份与权限滥用、多阶段横向移动、持久化、规避、内部违规和受控数据外带。
+3. **肉鸡 DDoS**：这是必须覆盖的产品需求，不是可选项。单机软件无法独自吸收大流量，完整防御必须由 L4/L7、连接与请求预算、容量规划、Anycast/CDN 或运营商清洗协同完成。
+
+Agent Action Gateway、L4Wall、原生核心、传感器和平台都是实现这条主线的模块，不能以单个模块替代项目定位。当前仍未完成完整 ATP 平台或生产准入，已有能力与缺失项必须分别声明。
+
 当前源码：`0.13.0.dev0`（开发构建）；最新预发布：`0.12.0` Alpha；最新稳定版：`0.11.0`。v0.3 把防护目标从“防响应泄漏”扩展为同时覆盖**机密性、完整性和可用性**；v0.4 增加可配置的精确路径蜜罐、首击封禁和有界拖延；v0.5 增加内置蜜罐模板与预设组；v0.6 增加配置生成、实际生效值检查和本地快速部署；v0.7 收紧路径规范化、请求 body 编码、响应 DLP 与审计脱敏，并加入路由级限速和 TLS HSTS；v0.8 增加多信号攻击者指纹、持久标记、两阶段遏制、L7 DDoS 告警和异步 Webhook；v0.9 增加原子配置热加载、TLS 证书热轮换、优雅排空停机和重载代次指标；v0.10 增加配置变更预演 `highwall diff`、CI 静态检查/类型检查/覆盖率门槛、CodeQL、Dependabot 和发布镜像签名/证明；v0.11 增加独立的 L4Wall 连接级防护子项目、标准复合部署骨架和可复现实机攻防靶场，并补齐 503 在途审计与发布脱敏检查；v0.12 进入护栏阶段，加入精确 IP 执法键、Safe Ops 只读预演、运行时能力清单、独立 L5Wall 子项目、L4Wall PROXY v2 真实来源链和原生 B+D-4 数据面。原生核心已覆盖 TLS/QUIC、H1/H2/H3、H1 WebSocket、H2/H3 gRPC、有界正文 WAF/DLP 和 QUIC 来源 ACL，H1/H2/H3 按 C3 声明，C4 仍有未覆盖项。DSH 已完成首轮、r5 与 r6 定向独立复测：0 Critical、0 High；r5 的 8 个定向项中 7 项关闭，HWA-11 随后在 r6 窄范围复测中关闭；维护者 r7 又对 HWA-04/05/06 做了可重复定向回归。完整生产准入尚未完成，因此它仍不是已经完成第三方审计或生产准入的产品。
 
 > **v0.12 重点**：L4Wall 继续负责 TCP 连接准入、限速、字节上限和封禁；Python HighWall 保留 H1 基线和策略工具；Rust 原生 B+D-4 数据面负责 TLS/QUIC、H1/H2/H3 和有界正文检查。上线前先用 [docs/STACK.md](docs/STACK.md) 核对入口、直连封堵、真实客户端 IP 和 TCP/UDP 分叉。
+
+> **APT 平台路线**：完整 APT 平台仍处于设计和早期实现阶段，当前发布物是平台内置的入口数据面与执法点，不代表完整 APT 平台已经实现。平台边界、数据源、ATT&CK 覆盖和 M1 服务拆分见 [docs/APT-PLATFORM-ARCHITECTURE.md](docs/APT-PLATFORM-ARCHITECTURE.md)、[docs/APT-DATA-SOURCES.md](docs/APT-DATA-SOURCES.md)、[docs/APT-ATTACK-COVERAGE.md](docs/APT-ATTACK-COVERAGE.md) 和 [docs/APT-M1-SERVICE-BOUNDARIES.md](docs/APT-M1-SERVICE-BOUNDARIES.md)。
 
 ## 目录
 
@@ -16,7 +28,7 @@ HighWall 是一个**失败关闭（fail-closed）的 HTTP 应用层反向代理�
 - [30 秒演示](#30-秒演示)
 - [它解决什么](#它解决什么)
 - [攻击者指纹、标记与拖延](#攻击者指纹标记与拖延)
-- [L7 DDoS 告警与 5 分钟响应窗口](#l7-ddos-告警与-5-分钟响应窗口)
+- [L7 DDoS 自动减载与 5 分钟响应窗口](#l7-ddos-自动减载与-5-分钟响应窗口)
 - [威胁防护快速启用](#威胁防护快速启用)
 - [L4Wall 子项目与复合部署](#l4wall-子项目与复合部署)
 - [L5/H2/H3 架构设计](#l5h2h3-架构设计)
@@ -38,7 +50,7 @@ HighWall 把入口处最容易出错的解析、默认拒绝、资源上限、�
 - **可验证**：自带测试、`highwall check` / `inspect` / `diff`、本地 quickstart 和 JSONL 审计。
 
 - 适合：给内部服务、静态站、管理面或小型 API 增加一层入口防护。
-- 不适合：抗大流量 DDoS、代理 WebSocket/HTTP/2，或替代应用自身的认证授权。
+- 单进程边界：Python HTTP/1.1 基线不单独承担大流量 DDoS 清洗、不代理 WebSocket/HTTP/2，也不能替代应用自身的认证授权；完整 DDoS 防御必须叠加项目主线所述分层能力。
 - 复合部署：仓库包含独立的 L4 子项目 [L4Wall](subprojects/l4wall/README.md)；标准形态、旁路规则和验收方法见 [docs/STACK.md](docs/STACK.md)。
 
 > HighWall 当前发布为 `0.12.0` Alpha 预发布，最新稳定版仍为 `0.11.0`，尚未经过独立第三方安全审计。生产使用前请先读 [它不解决什么](#它不解决什么) 和 [部署原则](#部署原则)。
@@ -103,7 +115,7 @@ python -m highwall serve -c config.json
 - 可选的 Origin 白名单：配置后，写方法缺少或伪造 Origin 会被拒绝，`Sec-Fetch-Site: cross-site` 的写请求也会被拒绝。
 - 可按客户端限制并发连接数，并在短时间内反复触发协议/策略错误时临时封禁该客户端。
 - 可对 HTTP/TLS 形状做多信号指纹；执法封禁键绑定精确客户端地址与稳定形状，`/24`、`/64` 只用于关联分析，不直接扩大封禁范围。疑似阶段先限速，确认后写入有界持久标记，并对慢速通道施加 5 分钟疑似窗口或 15 分钟确认窗口。
-- 可聚合 L7 请求速率、拒绝比例、连接饱和度、TLS 失败和上游错误，触发 DDoS 告警并异步推送 Webhook；支持恢复事件和 5 分钟响应窗口。
+- 可聚合 L7 请求速率、拒绝比例、连接饱和度、TLS 失败和上游错误，触发 DDoS 告警并异步推送 Webhook；持续触发后可自动进入有界 L7 减载，只放行定频探测请求并返回 `503 + Retry-After`，支持恢复事件和 5 分钟响应窗口。
 - 可按最长路径前缀配置路由策略：方法子集、只读、路由级来源 CIDR、请求体上限、独立并发槽位和每客户端令牌桶限速。
 - 可配置精确路径蜜罐：内置 34 个扫描路径模板，默认返回本地静态诱饵；可增加多个独立蜜罐端口，并把未命中静态路径的流量接到隔离 HTTP 高交互后端。命中记录独立审计，并可立即封禁来源或施加有上限的短延迟。
 - 支持全局或路由级 `read_only`：写方法在到达上游前被拒绝，适合静态站、备份浏览和管理读写分离。
@@ -127,7 +139,7 @@ python -m highwall serve -c config.json
 |---|---|---|
 | 机密性 | Host/路径/来源约束、WAF、响应 DLP、安全头、回环管理面 | 用户认证、密钥管理、磁盘/内存/回环保护、最小出网 |
 | 完整性 | 路由方法白名单、只读模式、请求体限制、响应 SHA-256 钉扎、受控响应头 | 上游业务授权、数据库约束、文件完整性、EDR、不可变备份 |
-| 可用性 | 连接/在途/路由并发上限、速率限制、临时封禁、攻击者标记、慢速槽位、L7 DDoS 告警、上游熔断、超时 | 带宽清洗、SYN flood 防护、主机容量、上游高可用与灾备 |
+| 可用性 | 连接/在途/路由并发上限、速率限制、临时封禁、攻击者标记、慢速槽位、L7 DDoS 告警与自动减载、上游熔断、超时 | 带宽清洗、SYN flood 防护、主机容量、上游高可用与灾备 |
 
 ## 攻击者指纹、标记与拖延
 
@@ -154,9 +166,11 @@ Cookie、Authorization、Proxy-Authorization、Set-Cookie、API Key 等敏感头
 curl.exe -H "Authorization: Bearer $env:HIGHWALL_ADMIN_TOKEN" http://127.0.0.1:18091/offenders
 ```
 
-## L7 DDoS 告警与 5 分钟响应窗口
+## L7 DDoS 自动减载与 5 分钟响应窗口
 
-HighWall 聚合 5 类 L7 信号：请求速率、拒绝比例、连接饱和度、TLS 握手失败数和上游错误比例。默认至少 2 类信号同时成立才发出 `ddos_suspected`；持续 300 秒后升级为 `ddos_escalated`，无信号 30 秒后发出 `ddos_recovered`。告警载荷中的 `containment_window_seconds=300` 是建议的 5 分钟响应窗口，不是自动清洗承诺。
+HighWall 聚合 5 类 L7 信号：请求速率、拒绝比例、连接饱和度、TLS 握手失败数和上游错误比例。默认至少 2 类信号同时成立才发出 `ddos_suspected`；持续 300 秒后升级为 `ddos_escalated`，无信号 30 秒后发出 `ddos_recovered`。告警载荷中的 `containment_window_seconds=300` 是建议的 5 分钟响应窗口，不是带宽清洗承诺。
+
+示例配置和 `standard` 部署启用 `shed_when_triggered=true`：过载持续 `shed_after_seconds` 后，代理进入有界 L7 shedding，只按 `probe_interval_seconds` 放行单路恢复探测；被减载请求在占用限速器和上游容量前返回 `503 + Retry-After`，并记录 `ddos_shed`、`HW-DDOS-1002` 和 `ddos_shed_total`。这能保住进程与上游资源，但会拒绝正常新请求，因此是持续过载后的容量保护动作，不是把肉鸡流量吸收掉的清洗器。
 
 Webhook 通过有界异步队列发送，失败重试一次，队列满时丢弃并计数，不阻塞请求线程。默认只允许 HTTPS，禁止重定向和 URL 内嵌凭证：
 
@@ -175,7 +189,8 @@ DDoS 告警应接入 NOC/值班系统，并在 5 分钟窗口内完成：确认 
 | `threat_confirmed` | 达到确认阈值或命中已有持久标记 | 保留证据，确认慢速槽位没有拖垮正常连接，再决定是否人工封禁 |
 | `ddos_suspected` | 至少 2 类 L7 信号同时异常 | 立即通知值班，开始 5 分钟响应窗口，不等待 HighWall 自动清洗 |
 | `ddos_escalated` | 异常持续 300 秒仍未恢复 | 升级 NOC、网络或清洗团队，检查 CDN、上游容量和边缘限流 |
-| `ddos_recovered` | L7 信号已恢复 | 先观察并保留证据，不要立即撤销所有人工处置 |
+| `ddos_recovered` | L7 信号已恢复 | 退出自动 L7 shedding，先观察并保留证据，不要立即撤销所有人工处置 |
+| `ddos_shed` | 持续过载后非探测请求被主动减载 | 返回 503 和 Retry-After，保护上游与本地预算；仍须由外部清洗承接带宽攻击 |
 
 ### 5 分钟响应清单
 
@@ -211,7 +226,7 @@ DDoS 告警应接入 NOC/值班系统，并在 5 分钟窗口内完成：确认 
 
 ## 威胁防护快速启用
 
-`highwall init` 和 `scripts/quickstart.ps1` 生成的配置默认关闭 `threat_detection`、`ddos_detection` 和 `alerting`，避免在未确认业务流量前自动限速或发告警。`config.example.json` 为了展示字段，把威胁检测和 DDoS 检测设为 `true`，但仍将 `alerting.enabled` 设为 `false`；不能直接把它当成生产配置。
+`highwall init` 和 `scripts/quickstart.ps1` 生成的配置默认关闭 `threat_detection`、`ddos_detection` 和 `alerting`，避免在未确认业务流量前自动限速或发告警。`config.example.json` 为了展示字段，把威胁检测和 DDoS 检测设为 `true`，并启用持续过载后的 L7 shedding，但仍将 `alerting.enabled` 设为 `false`；不能直接把它当成生产配置。
 
 建议按以下顺序启用：
 
@@ -259,7 +274,11 @@ DDoS 告警应接入 NOC/值班系统，并在 5 分钟窗口内完成：确认 
   },
   "ddos_detection": {
     "enabled": true,
-    "escalation_seconds": 300
+    "escalation_seconds": 300,
+    "shed_when_triggered": true,
+    "shed_after_seconds": 30,
+    "probe_interval_seconds": 5,
+    "shed_retry_after_seconds": 5
   },
   "alerting": {
     "enabled": true
@@ -310,7 +329,7 @@ HighWall 是 L7 网关，不是“绝对高防”：
 
 - **不做**流量清洗或抗大流量 DDoS；带宽、连接数和上游容量仍需网络层防护。
 - **指纹不是身份**：HTTP/TLS 形状可被伪造或轮换；`/24` 或 `/64` 关联可能把共享出口的正常用户一起限速。标记只用于风险关联，不能作为认证、归因或司法证据。
-- **DDoS 告警不是清洗**：`ddos_suspected` / `ddos_escalated` 只说明 L7 信号异常，不保证识别流量来源；链路或主机饱和时 HighWall 本身可能不可达。
+- **自动减载不是流量清洗**：`ddos_shed` 只保护到达 HighWall 之后的 L7 进程和上游预算，不识别肉鸡来源，也无法挽救已经饱和的链路或主机；大流量仍必须由边缘容量、Anycast/CDN 或运营商清洗消化。
 - **不能修复**上游应用自身的认证、授权、IDOR、默认口令、密钥泄漏或未修补漏洞。
 - **不能保护**已经拿到同主机 root / 同名字空间 / 读进程内存 / 嗅探环回流量的攻击者。它必须和独立用户、命名空间、文件 ACL、网络隔离一起使用。
 - **不能防勒索软件或擦除型攻击**。L7 网关无法阻止拥有主机写权限的进程删除文件；必须依赖低权限账户、受控文件夹、EDR、离线/不可变备份和恢复演练。
@@ -510,6 +529,7 @@ docker run --rm highwall-native-core:dev --version
 
 ## 配置要点
 
+- `mode`：`strict`（默认）或 `business_compatible`。兼容模式只为未显式配置的策略字段采用旧业务默认值：允许分号路径参数和尾随点/空格、WAF/响应扫描/完整性先 `detect`、威胁检测 `monitor`；显式配置优先，编码分隔符、Host/ACL、资源上限和 fail-closed 审计不自动放宽。详见 [ATP 业务兼容模式](docs/ATP-BUSINESS-COMPATIBILITY-MODE.md)。
 - `policy.allowed_hosts`：精确 authority 白名单。`example.com`、`example.com:443`、`www.example.com` 是三个不同的值；Host 大小写会归一化，末尾点会去掉。
 - `policy.allowed_path_prefixes`：按完整路径段匹配；建议生产环境收窄到实际业务前缀，不要长期使用 `/`。
 - `policy.deny_path_prefixes`：先做路径归一化，再按前缀拒绝。默认覆盖 `.git`、`.env`、`server-status`、部分 actuator 端点。
@@ -531,7 +551,7 @@ docker run --rm highwall-native-core:dev --version
 - `policy.routes[].max_concurrent`：路由级在途请求上限，`0` 表示关闭，不能超过 `server.max_connections`；超限返回 503 和 `Retry-After`。
 - `rate_limit.auto_ban_threshold` / `auto_ban_window` / `auto_ban_seconds`：在时间窗内累计协议或策略错误后临时拒绝该来源；默认 `500/60` 秒，封禁 `300` 秒。`threshold=0` 关闭这条“错误累计”自动封禁路径，但不关闭 `threat_detection.agent_mode=block` 的定向封禁。封禁状态只在内存中，重启即清空。
 - `threat_detection`：多信号攻击者指纹、两阶段确认、慢速槽位和持久标记。`enabled` 默认关闭；建议先 `mode=monitor`，再切 `tarpit`。`agent_mode` 默认 `score`（只加分），可改为 `block` 或 `throttle` 来直接处置明显自动化：`block` 封来源 IP，`throttle` 只限制当前指纹，换请求形状可能绕过限速。`containment_seconds=300` 是疑似窗口，`confirmed_containment_seconds=900` 是确认后的持续慢速窗口；`offender_path` 必须是受保护的可写路径。
-- `ddos_detection`：L7 请求速率、拒绝比例、连接饱和度、TLS 失败和上游错误的多信号聚合；`escalation_seconds=300` 表示持续 5 分钟才升级告警，`recovery_seconds` 控制恢复事件。它不会自动清洗带宽型 DDoS。
+- `ddos_detection`：L7 请求速率、拒绝比例、连接饱和度、TLS 失败和上游错误的多信号聚合；`escalation_seconds=300` 表示持续 5 分钟才升级告警，`shed_when_triggered` / `shed_after_seconds` 控制何时自动减载，`probe_interval_seconds` 限制恢复探测频率，`shed_retry_after_seconds` 控制 503 建议重试时间，`recovery_seconds` 控制退出减载。它不会清洗带宽型 DDoS。
 - `alerting`：异步 Webhook 告警。`enabled=true` 时 `HIGHWALL_ALERT_WEBHOOK` 必须存在且默认为 HTTPS；可选 `HIGHWALL_ALERT_TOKEN`。`include_client_ip` 默认 `false`，`allow_http` 默认 `false`。队列满会丢弃并增加 `alert_dropped_total`，不会阻塞请求。
 - `upstream.total_timeout`：整个上游交换（连接、响应头、响应体）的绝对上限；`read_timeout` 是单次读取上限。
 - `server.tls`：只做服务端 TLS，不替代上游 TLS 校验；证书和私钥路径按配置文件所在目录解析。握手在工作线程内执行并受 `handshake_timeout` 约束，慢握手不会阻塞新的 accept；TLS 启用且未配置 HSTS 时会自动添加一年期 HSTS。替换证书文件或路径后可通过 `POST /reload` 让新握手使用新证书。
@@ -611,7 +631,7 @@ curl.exe -X POST -H "Authorization: Bearer $env:HIGHWALL_ADMIN_TOKEN" http://127
 
 **正常用户被限速。** 行为检测和告警会保留来源 `/24`、`/64` 关联，但持久封禁键使用精确客户端地址与稳定形状，不会因为邻居被确认而自动封禁整个前缀。共享 NAT、代理池和监控探针仍可能各自触发限速；先在 `monitor` 模式观察，再调整阈值和槽位。本地回环压测默认所有客户端都是 `127.0.0.1`，如果开启自动封禁或 `agent_mode=block`，压测流量和正常请求会共享同一个封禁桶；应让测试客户端绑定 `127.0.0.2` 等独立来源，或先关闭该处置路径，再比较正常请求。
 
-**为什么 HighWall 不自动处理 DDoS。** 它只做 L7 信号检测和告警；带宽型 L3/L4 DDoS、SYN flood 和清洗必须在 CDN、运营商或清洗中心完成。主机或链路饱和时 HighWall 可能先失联，因此外部心跳监控是必需的。
+**HighWall 能自动处理哪一层 DDoS。** 它能对已经到达代理的持续 L7 过载执行告警和自动减载，避免进程与上游被继续耗尽；它不能吸收带宽型 L3/L4 DDoS、伪造源 SYN flood 或运营商侧拥塞，这些仍必须在 CDN、运营商或清洗中心完成。主机或链路饱和时 HighWall 可能先失联，因此外部心跳监控和上游清洗接入仍是必需的。
 
 ## 部署原则
 

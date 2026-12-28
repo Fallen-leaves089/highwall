@@ -1,0 +1,28 @@
+groups:
+  - name: highwall-console
+    rules:
+      - alert: HighWallConsoleRequestErrors
+        expr: |
+          sum(rate(highwall_console_http_request_errors_total[5m]))
+          /
+          clamp_min(sum(rate(highwall_console_http_requests_total[5m])), 1)
+          > 0.02
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Console API error ratio exceeds 2 percent
+      - alert: HighWallConsoleQueryCapacityExhausted
+        expr: highwall_console_query_capacity_available == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Console API query admission capacity is exhausted
+      - alert: HighWallConsoleQueryRejections
+        expr: sum(rate(highwall_console_query_rejections_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Console API is rejecting queries

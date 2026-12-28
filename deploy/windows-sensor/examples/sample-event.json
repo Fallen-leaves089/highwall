@@ -1,0 +1,12 @@
+{
+  "source_event_id": "winproc-0123456789ab-1234-20260101120000123",
+  "observed_at": "2026-01-01T12:00:00.123Z",
+  "event_type": "process_activity",
+  "asset_id": "asset-windows-0123456789ab",
+  "device_id": "win-0123456789abcdef",
+  "user_id": "user-0123456789abcdef",
+  "parent_name": "powershell.exe",
+  "process_name": "cmd.exe",
+  "command_line_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "technique_candidates": []
+}
