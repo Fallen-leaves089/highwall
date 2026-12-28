@@ -1,7 +1,8 @@
 # HighWall Agent Action Gateway
 
-本目录是可独立公开的 Agent 工具调用确定性策略内核和本地命令执行代理。工具执行前先提交
-结构化动作请求，程序返回：
+本目录是 HighWall 防御 AI 组织化 ATP 攻击时的可独立部署执行控制模块，不是 HighWall
+主项目核心，也不是完整 ATP 防御平台。模块提供 Agent 工具调用的确定性策略内核、本地
+命令执行代理和 MCP stdio 代理。工具执行前先提交结构化动作请求，程序返回：
 
 - 退出码 `0`：允许执行；
 - 退出码 `2`：拒绝；
@@ -19,15 +20,17 @@
 ActionRequest，只有 allow 才转发给下游 MCP server，其他合法 JSON-RPC 消息原样透传。
 0.1.0 仍不是 HTTP 代理或操作系统沙箱；直接可调用的工具入口仍可绕过。
 
-## 独立仓库与 HighWall 的关系
+## 防御定位与 HighWall 的关系
 
-本项目独立发布于
-[Fallen-leaves089/highwall-agent-action-gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway)，
-开发源码同时位于 [HighWall](https://github.com/Fallen-leaves089/highwall) 的
-`subprojects/agent-action-gateway`。项目拥有独立 Rust 构建、测试、许可证、schema 和
-发布边界，不导入 HighWall 运行时或平台 Python 包。
+本项目位于 [HighWall](https://github.com/Fallen-leaves089/highwall) 的
+`subprojects/agent-action-gateway`，拥有独立 Rust 构建、测试、许可证、schema 和部署边界，
+不导入 HighWall 运行时或平台 Python 包。可独立部署不等于它是主项目核心。
 
-两者通过版本化 `highwall.agent-decision-audit.v1` 契约关联：部署可以只运行网关，也可以
+HighWall 主项目必须同时防御 AI 组织化 ATP、人类团队组织化 ATP 和肉鸡 DDoS。本模块只
+覆盖 AI 威胁面中的 Agent 工具执行控制点。人类团队攻击由入口、身份、终端、网络、检测
+和响应模块共同防御；肉鸡 DDoS 必须依靠 L4/L7、容量和上游清洗协同，本模块不能替代。
+
+平台关联采用版本化 `highwall.agent-decision-audit.v1` 契约：部署可以只运行网关，也可以
 把只追加审计以 `source_type=agent` 送入 HighWall Platform 做检测、调查和 Campaign
 关联。网关是否安装或运行，不等于安装或运行整套 HighWall Platform。
 

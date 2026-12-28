@@ -4,10 +4,11 @@
   "version": "0.1.0",
   "status": "policy-kernel-command-and-mcp-stdio-proxy-reference",
   "license": "Apache-2.0",
-  "repository": {
-    "url": "https://github.com/Fallen-leaves089/highwall-agent-action-gateway",
-    "upstream": "https://github.com/Fallen-leaves089/highwall",
-    "upstream_path": "subprojects/agent-action-gateway"
+  "relationship": {
+    "parent_project": "https://github.com/Fallen-leaves089/highwall",
+    "parent_path": "subprojects/agent-action-gateway",
+    "role": "AI-orchestrated ATP execution-control module",
+    "is_product_core": false
   },
   "runtime": {
     "language": "Rust",

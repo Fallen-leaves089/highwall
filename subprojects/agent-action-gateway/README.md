@@ -1,8 +1,10 @@
 # HighWall Agent Action Gateway
 
-`agent-action-gateway` is a standalone, deterministic policy kernel and local command
-execution broker for agent tool actions. It evaluates a structured action request before a
-tool executes and returns:
+`agent-action-gateway` is an independently deployable execution-control module in HighWall's
+defense against AI-orchestrated ATP attacks. It is not the HighWall product core or a complete
+ATP platform. The module provides a deterministic policy kernel, local command execution
+broker, and MCP stdio mediation for agent tool actions. It evaluates a structured action
+request before a tool executes and returns:
 
 - exit `0`: **allow** the tool call;
 - exit `2`: **deny** the tool call;
@@ -24,19 +26,23 @@ JSON-RPC messages pass through unchanged.
 This is not yet an HTTP proxy or OS sandbox. High-impact tool actions must be changed to
 route through this binary; tools that remain directly callable by the agent can bypass it.
 
-## Standalone Repository And HighWall Relationship
+## Defense Position And HighWall Relationship
 
-This project is independently published at
-[Fallen-leaves089/highwall-agent-action-gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway)
-and is developed under `subprojects/agent-action-gateway` in
+This project is developed under `subprojects/agent-action-gateway` in
 [HighWall](https://github.com/Fallen-leaves089/highwall). It has its own Rust build, tests,
-license, schemas and release boundary; it does not import the HighWall runtime or platform
-packages.
+license, schemas and deployable boundary; it does not import the HighWall runtime or platform
+packages. Independent deployment does not make it the product core.
 
-The relationship is the versioned `highwall.agent-decision-audit.v1` contract. A deployment
-may run this gateway alone, or route its append-only audit records to HighWall Platform with
-`source_type=agent` for detection, investigation and Campaign correlation. Installing or
-stopping the standalone gateway does not install or stop the HighWall Platform stack.
+HighWall's main project must simultaneously defend against AI-orchestrated ATP attacks,
+human-team ATP attacks, and botnet DDoS. This module covers only the agent tool-execution
+control point in the AI threat surface. Human-team intrusion is addressed by the entry,
+identity, endpoint, network, detection and response modules; botnet DDoS requires L4/L7
+controls, capacity and upstream scrubbing coordination. This gateway cannot replace either.
+
+The platform relationship is the versioned `highwall.agent-decision-audit.v1` contract. A
+deployment may run this gateway alone, or route its append-only audit records to HighWall
+Platform with `source_type=agent` for detection, investigation and Campaign correlation.
+Installing or stopping the gateway does not install or stop the HighWall Platform stack.
 
 ## Security Invariants
 

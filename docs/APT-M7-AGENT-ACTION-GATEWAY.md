@@ -2,8 +2,9 @@
 
 ## 1. 当前交付
 
-`subprojects/agent-action-gateway/` 是独立可拆分的 Rust 项目，实现模型之外的确定性
-策略内核和最小本地命令执行代理：
+`subprojects/agent-action-gateway/` 是 HighWall 对抗 AI 组织化 ATP 时的可独立部署执行
+控制模块，不是 HighWall 主项目核心。它实现模型之外的确定性策略内核、最小本地命令执行
+代理和 MCP stdio 代理，并作为权威执行证据来源接入平台：
 
 - 结构化 Agent 动作请求和版本化策略；
 - 强制默认拒绝，拒绝策略配置默认允许；
@@ -118,4 +119,5 @@ MCP stdio release 发布件实测目录：
 - 对“单步都允许、组合后有害”的 Agent 序列尚需 HighWall 跨事件检测与 Campaign 关联。
 
 下一阶段实现 MCP Streamable HTTP/SSE 与通用 HTTP 工具代理，并补审批消费、参数约束和
-会话预算；在此之前只能表述为“已实现策略内核、本地命令代理和 MCP stdio 代理”。
+会话预算；在此之前只能表述为“已实现策略内核、本地命令代理和 MCP stdio 代理”。这些
+能力仍只服务 AI 威胁面，不能替代人类团队 ATP 防御或肉鸡 DDoS 的分层清洗方案。

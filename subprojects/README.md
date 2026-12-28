@@ -1,6 +1,6 @@
 # HighWall 子项目
 
-本目录存放与 HighWall 同仓库、但可以独立安装和测试的子系统。当前包含 L4Wall `0.1.0`、L5Wall `0.2.1`、原生核心 `0.13.0-dev0`、APT Platform M1 参考实现 `0.1.0.dev0` 和 Agent Action Gateway 策略内核 `0.1.0`。
+本目录存放与 HighWall 同仓库、但可以独立安装和测试的子系统。当前包含 L4Wall `0.1.0`、L5Wall `0.2.1`、原生核心 `0.13.0-dev0`、APT Platform M1 参考实现 `0.1.0.dev0` 和 Agent Action Gateway 执行控制模块 `0.1.0`。
 
 ## APT Platform
 
@@ -17,16 +17,13 @@ python -m mypy
 
 ## Agent Action Gateway
 
-`agent-action-gateway/` 是独立的 Rust 确定性策略内核、最小本地命令代理和 MCP stdio
-工具代理，用于在 Agent
+`agent-action-gateway/` 是 HighWall AI 组织化 ATP 防线中的可独立部署执行控制模块，
+提供 Rust 确定性策略内核、最小本地命令代理和 MCP stdio 工具代理，用于在 Agent
 工具调用前执行默认拒绝、租户/风险限制、allow/deny/require_approval、固定策略哈希和
 哈希链审计。`execute` 只在 allow 且可执行文件 SHA-256 与策略绑定时启动本地进程。
 它不依赖 HighWall Platform、网络监听器或 Python。
-当前是策略与证据内核，尚未替代 MCP/HTTP/Shell 工具代理、审批存储或完整行为检测。
-
-独立公开仓库：[Fallen-leaves089/highwall-agent-action-gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway)。
-本目录保留开发源码，并用 `git subtree split` 向独立仓库发布同一提交历史；两者不共享
-运行时依赖，只通过 `highwall.agent-decision-audit.v1` 与 HighWall Platform 关联。
+独立构建和部署不代表它是主项目核心；人类团队 ATP 与肉鸡 DDoS 分别由底层网关、平台和
+上游清洗链路承担。当前模块尚未替代 MCP/HTTP/Shell 全入口代理、审批存储或完整行为检测。
 
 ```powershell
 cd subprojects/agent-action-gateway
