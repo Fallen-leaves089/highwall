@@ -234,6 +234,10 @@ def build_config_report(config: Config) -> dict[str, Any]:
             "cooldown_seconds": config.ddos_detection.cooldown_seconds,
             "escalation_seconds": config.ddos_detection.escalation_seconds,
             "recovery_seconds": config.ddos_detection.recovery_seconds,
+            "shed_when_triggered": config.ddos_detection.shed_when_triggered,
+            "shed_after_seconds": config.ddos_detection.shed_after_seconds,
+            "probe_interval_seconds": config.ddos_detection.probe_interval_seconds,
+            "shed_retry_after_seconds": config.ddos_detection.shed_retry_after_seconds,
         },
         "alerting": {
             "enabled": config.alerting.enabled,

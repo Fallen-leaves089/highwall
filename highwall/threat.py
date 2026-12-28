@@ -568,6 +568,7 @@ class DdosAssessment:
     signals: dict[str, float]
     alerts: tuple[dict[str, Any], ...]
     severity: str
+    containment_required: bool = False
 
 
 class DdosDetector:
@@ -595,6 +596,7 @@ class DdosDetector:
         self._last_trigger_at = 0.0
         self._escalated = False
         self._last_alert = 0.0
+        self._last_probe_at = 0.0
 
     def _bucket(self, now: float) -> _DdosBucket:
         key = int(now)
@@ -690,6 +692,7 @@ class DdosDetector:
             triggered = count >= self.config.min_signals
             alerts: list[dict[str, Any]] = []
             severity = "info"
+            containment_required = False
             if triggered:
                 self._last_trigger_at = now
                 severity = "high"
@@ -702,12 +705,44 @@ class DdosDetector:
                     severity = "critical"
                     alerts.append(self._payload("ddos_escalated", "critical", signals))
                     self.metrics.inc("ddos_escalated_total")
+                if (
+                    self.config.shed_when_triggered
+                    and now - self._triggered_at >= self.config.shed_after_seconds
+                ):
+                    containment_required = True
             elif self._triggered_at > 0 and now - self._last_trigger_at >= self.config.recovery_seconds:
                 self._triggered_at = 0.0
                 self._escalated = False
+                self._last_probe_at = 0.0
                 alerts.append(self._payload("ddos_recovered", "info", signals))
                 self.metrics.inc("ddos_recovered_total")
-            return DdosAssessment(triggered, signals, tuple(alerts), severity)
+            return DdosAssessment(
+                triggered,
+                signals,
+                tuple(alerts),
+                severity,
+                containment_required,
+            )
+
+    def allow_containment_probe(self) -> bool:
+        """Allow one bounded recovery probe while active shedding is required."""
+
+        if not self.config.enabled or not self.config.shed_when_triggered:
+            return True
+        with self._lock:
+            now = self._clock()
+            if (
+                self._triggered_at <= 0
+                or now - self._triggered_at < self.config.shed_after_seconds
+            ):
+                return True
+            if (
+                self._last_probe_at > 0
+                and now - self._last_probe_at < self.config.probe_interval_seconds
+            ):
+                return False
+            self._last_probe_at = now
+            return True
 
     def _payload(self, event: str, severity: str, signals: dict[str, float]) -> dict[str, Any]:
         action = {

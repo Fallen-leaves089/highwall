@@ -305,6 +305,17 @@ def _global_findings(
     if pair and pair[0] is True and pair[1] is False:
         regressions.append(_finding("ddos_detection.enabled", "high", "L7 DDoS detection was disabled", *pair))
 
+    pair = changed("ddos_detection.shed_when_triggered")
+    if pair and pair[0] is True and pair[1] is False:
+        regressions.append(
+            _finding(
+                "ddos_detection.shed_when_triggered",
+                "high",
+                "active L7 DDoS load shedding was disabled",
+                *pair,
+            )
+        )
+
     pair = changed("alerting.enabled")
     if pair and pair[0] is True and pair[1] is False:
         regressions.append(_finding("alerting.enabled", "medium", "security alerting was disabled", *pair))

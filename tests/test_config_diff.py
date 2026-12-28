@@ -150,14 +150,14 @@ class ConfigDiffTests(unittest.TestCase):
         current = self.config(
             rate_limit={"enabled": True},
             threat_detection={"enabled": True},
-            ddos_detection={"enabled": True},
+            ddos_detection={"enabled": True, "shed_when_triggered": True},
             alerting={"enabled": True},
             policy={"read_only": True},
         )
         candidate = self.config(
             rate_limit={"enabled": False},
             threat_detection={"enabled": False},
-            ddos_detection={"enabled": False},
+            ddos_detection={"enabled": False, "shed_when_triggered": False},
             alerting={"enabled": False},
             policy={"read_only": False},
         )
@@ -171,6 +171,7 @@ class ConfigDiffTests(unittest.TestCase):
                 "rate_limit.enabled",
                 "threat_detection.enabled",
                 "ddos_detection.enabled",
+                "ddos_detection.shed_when_triggered",
                 "alerting.enabled",
                 "policy.read_only",
             }.issubset(paths)

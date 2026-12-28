@@ -26,7 +26,7 @@ Current source: `0.13.0.dev0` (development build); latest pre-release: `0.12.0` 
 - [30-second demo](#30-second-demo)
 - [What it solves](#what-it-solves)
 - [Attacker fingerprints, marks, and slowdown](#attacker-fingerprints-marks-and-slowdown)
-- [L7 DDoS alerts and the 5-minute response window](#l7-ddos-alerts-and-the-5-minute-response-window)
+- [Active L7 DDoS shedding and the 5-minute response window](#active-l7-ddos-shedding-and-the-5-minute-response-window)
 - [Enabling threat protection](#enabling-threat-protection)
 - [L4Wall subproject and composite deployment](#l4wall-subproject-and-composite-deployment)
 - [L5/H2/H3 architecture](#l5h2h3-architecture)
@@ -113,7 +113,7 @@ See [Quick start](#quick-start) for all options.
 - Longest-prefix route policies: method subsets, read-only mode, route-level client CIDRs, body limits, dedicated concurrency slots, and per-client token-bucket rate limits.
 - Best-effort multi-signal fingerprints from HTTP header shape, the TLS ClientHello when HighWall terminates TLS, and a `/24` or `/64` source prefix. Sensitive header values are reduced to redacted placeholders and never become part of the fingerprint.
 - Two-stage containment: `suspected` traffic is first throttled for a 5-minute window; `confirmed` attackers are written to a bounded persistent mark store and slowed for 15 minutes. Tarpit slots are globally and per-actor bounded.
-- Aggregates L7 request rate, rejection ratio, connection saturation, TLS handshake failures, and upstream error ratio into `ddos_suspected` / `ddos_escalated` alerts, with a 5-minute response window, recovery events, and asynchronous webhook delivery.
+- Aggregates L7 request rate, rejection ratio, connection saturation, TLS handshake failures, and upstream error ratio into `ddos_suspected` / `ddos_escalated` alerts; sustained triggers can enter bounded active L7 shedding that admits only fixed-rate recovery probes and returns `503 + Retry-After`, with recovery events and asynchronous webhook delivery.
 - Configurable exact-path honeypots: 34 built-in scanning-path templates return local static decoys by default. You can add independent honeypot ports and route requests that miss a static path to an isolated HTTP high-interaction backend. A hit creates a dedicated audit event and can immediately ban the source or add a bounded short delay.
 - Global or route-level `read_only`: write methods are rejected before reaching the upstream, which is useful for static sites, backup browsing, and separating administrative reads from writes.
 - Optional response-integrity pinning for exact `GET` paths: validates the status code and response-body SHA-256. `detect` records a hit; `block` returns 502 without forwarding the replaced content.
@@ -135,7 +135,7 @@ See [Quick start](#quick-start) for all options.
 |---|---|---|
 | Confidentiality | Host/path/source restrictions, WAF, response DLP, security headers, loopback admin plane | User authentication, key management, disk/memory/loopback protection, least-privilege egress |
 | Integrity | Route method allowlists, read-only mode, request-body limits, response SHA-256 pinning, controlled response headers | Upstream authorization, database constraints, file integrity, EDR, immutable backups |
-| Availability | Connection/in-flight/route concurrency limits, rate limits, temporary bans, attacker marks, bounded slow slots, L7 DDoS alerts, upstream circuit breaker, timeouts | Bandwidth scrubbing, SYN-flood protection, host capacity, upstream high availability and disaster recovery |
+| Availability | Connection/in-flight/route concurrency limits, rate limits, temporary bans, attacker marks, bounded slow slots, L7 DDoS alerts and active shedding, upstream circuit breaker, timeouts | Bandwidth scrubbing, SYN-flood protection, host capacity, upstream high availability and disaster recovery |
 
 ## Attacker fingerprints, marks, and slowdown
 
@@ -162,9 +162,11 @@ The mark file contains only derived fingerprints, scores, signals, and an option
 curl.exe -H "Authorization: Bearer $env:HIGHWALL_ADMIN_TOKEN" http://127.0.0.1:18091/offenders
 ```
 
-## L7 DDoS alerts and the 5-minute response window
+## Active L7 DDoS shedding and the 5-minute response window
 
-HighWall aggregates five L7 signals: request rate, rejection ratio, connection saturation, TLS handshake-failure count, and upstream error ratio. By default at least two signals must agree before it emits `ddos_suspected`; after 300 seconds it escalates to `ddos_escalated`, and after 30 seconds without signals it emits `ddos_recovered`. The `containment_window_seconds=300` field in the alert payload is a recommended 5-minute response window, not an automatic scrubbing guarantee.
+HighWall aggregates five L7 signals: request rate, rejection ratio, connection saturation, TLS handshake-failure count, and upstream error ratio. By default at least two signals must agree before it emits `ddos_suspected`; after 300 seconds it escalates to `ddos_escalated`, and after 30 seconds without signals it emits `ddos_recovered`. The `containment_window_seconds=300` field in the alert payload is a recommended 5-minute response window, not a bandwidth-scrubbing guarantee.
+
+The example configuration and `standard` deployment enable `shed_when_triggered=true`: after overload persists for `shed_after_seconds`, the proxy enters bounded L7 shedding and admits one recovery probe per `probe_interval_seconds`. Shed requests are rejected before consuming rate-limiter or upstream capacity with `503 + Retry-After`, and audited as `ddos_shed` / `HW-DDOS-1002` with `ddos_shed_total`. This preserves process and upstream capacity but rejects normal new requests; it is a sustained-overload capacity control, not a botnet traffic scrubber.
 
 Webhook alerts use a bounded asynchronous queue, retry once, and drop with a counter when the queue is full without blocking request threads. HTTPS is required by default; redirects and credentials embedded in the URL are rejected:
 
@@ -183,7 +185,8 @@ Route DDoS alerts to a NOC or on-call system. During the 5-minute window, confir
 | `threat_confirmed` | The actor crossed the confirmation threshold or matched a persisted mark | Preserve evidence, verify that slow lanes are not exhausting normal capacity, then decide whether an operator ban is needed |
 | `ddos_suspected` | At least two L7 signals are abnormal at the same time | Notify on-call immediately and start the 5-minute response window; do not wait for automatic scrubbing |
 | `ddos_escalated` | The anomaly has lasted for 300 seconds | Escalate to the NOC, network team, or scrubbing provider; check CDN, upstream capacity, and edge limits |
-| `ddos_recovered` | L7 signals have returned below threshold | Observe and preserve evidence; do not immediately undo every manual control |
+| `ddos_recovered` | L7 signals have returned below threshold | Exit automatic L7 shedding, observe, and preserve evidence; do not immediately undo every manual control |
+| `ddos_shed` | A non-probe request is actively rejected after sustained overload | Return 503 with Retry-After while preserving upstream and local budgets; external scrubbing is still required for volumetric traffic |
 
 ### 5-minute response checklist
 
@@ -219,7 +222,7 @@ The values below are illustrative, not fixed. By default the payload omits the c
 
 ## Enabling threat protection
 
-`highwall init` and `scripts/quickstart.ps1` disable `threat_detection`, `ddos_detection`, and `alerting` by default so a new deployment does not throttle or alert before normal traffic has been reviewed. `config.example.json` sets threat and DDoS detection to `true` to demonstrate the fields, but still leaves `alerting.enabled` as `false`; do not copy it directly as a production configuration.
+`highwall init` and `scripts/quickstart.ps1` disable `threat_detection`, `ddos_detection`, and `alerting` by default so a new deployment does not throttle or alert before normal traffic has been reviewed. `config.example.json` sets threat and DDoS detection to `true` and enables sustained-overload L7 shedding to demonstrate the fields, but still leaves `alerting.enabled` as `false`; do not copy it directly as a production configuration.
 
 Recommended rollout:
 
@@ -267,7 +270,11 @@ Merge these key fields into the existing configuration (this fragment is not a c
   },
   "ddos_detection": {
     "enabled": true,
-    "escalation_seconds": 300
+    "escalation_seconds": 300,
+    "shed_when_triggered": true,
+    "shed_after_seconds": 30,
+    "probe_interval_seconds": 5,
+    "shed_retry_after_seconds": 5
   },
   "alerting": {
     "enabled": true
@@ -320,7 +327,7 @@ HighWall is an L7 gateway, not an “absolute” defense:
 
 - It **does not perform** traffic scrubbing or large-scale DDoS mitigation. Bandwidth, connection capacity, and upstream capacity still require network-layer protection.
 - **Fingerprints are not identities.** HTTP/TLS shape can be spoofed or rotated, and `/24` or `/64` correlation can slow normal users behind a shared egress. Marks are risk correlation only, never authentication, attribution, or forensic proof.
-- **DDoS alerts are not scrubbing.** `ddos_suspected` and `ddos_escalated` describe L7 signal anomalies; they do not identify the source or keep HighWall reachable when the link or host is saturated.
+- **Active shedding is not traffic scrubbing.** `ddos_shed` protects L7 process and upstream budgets only after traffic reaches HighWall. It does not identify botnet sources or keep the host reachable when the link or host is already saturated; volumetric traffic still requires edge capacity, Anycast/CDN, or carrier scrubbing.
 - It **cannot fix** authentication, authorization, IDOR, default credentials, key leakage, or unpatched vulnerabilities in the upstream application.
 - It **cannot protect against** an attacker who already has root on the same host, shares the same namespace, can read process memory, or can sniff loopback traffic. It must be combined with separate users, namespaces, file ACLs, and network isolation.
 - It **cannot prevent ransomware or destructive attacks**. An L7 gateway cannot stop a process with host write access from deleting files. Use low-privilege accounts, controlled folders, EDR, offline or immutable backups, and recovery drills.
@@ -544,7 +551,7 @@ No native GHCR image is published in this snapshot, and the image was not built 
 - `policy.routes[].max_concurrent`: route-level in-flight limit; `0` disables it, and it cannot exceed `server.max_connections`. Rejections return 503 with `Retry-After`.
 - `rate_limit.auto_ban_threshold` / `auto_ban_window` / `auto_ban_seconds`: temporarily reject a source after protocol or policy errors accumulate within a time window; defaults are `500` errors per `60` seconds with a `300`-second ban. `threshold=0` disables this error-count path but does not disable targeted bans from `threat_detection.agent_mode=block`. Ban state is in memory only and is cleared on restart.
 - `threat_detection`: multi-signal fingerprints, two-stage confirmation, bounded slow slots, and persistent marks. Disabled by default; start with `mode=monitor`, then move to `tarpit`. `agent_mode` defaults to `score` (score only); set it to `block` or `throttle` to contain obvious automation directly. `block` bans the source IP; `throttle` limits only the current fingerprint and can be evaded by changing the request shape. `containment_seconds=300` is the suspected window, while `confirmed_containment_seconds=900` is the confirmed slow window. `offender_path` must be a protected writable path.
-- `ddos_detection`: aggregates L7 request rate, rejection ratio, connection saturation, TLS failures, and upstream errors. `escalation_seconds=300` means a 5-minute sustained signal window before escalation; `recovery_seconds` controls recovery events. It does not scrub bandwidth-based DDoS.
+- `ddos_detection`: aggregates L7 request rate, rejection ratio, connection saturation, TLS failures, and upstream errors. `escalation_seconds=300` controls NOC escalation, `shed_when_triggered` / `shed_after_seconds` control active shedding, `probe_interval_seconds` bounds recovery probes, `shed_retry_after_seconds` controls the 503 hint, and `recovery_seconds` controls exit. It does not scrub bandwidth-based DDoS.
 - `alerting`: asynchronous webhook delivery. When `enabled=true`, `HIGHWALL_ALERT_WEBHOOK` is required and defaults to HTTPS only; `HIGHWALL_ALERT_TOKEN` is optional. `include_client_ip` and `allow_http` both default to `false`. A full queue drops alerts and increments `alert_dropped_total` without blocking requests.
 - `upstream.total_timeout`: absolute limit for the complete upstream exchange (connect, response headers, and response body); `read_timeout` is the per-read limit.
 - `server.tls`: server-side TLS only; it does not replace upstream TLS verification. Certificate and key paths are resolved relative to the configuration file. The handshake runs in a worker thread under `handshake_timeout`, so a slow handshake does not block new accepts. When TLS is enabled without explicit HSTS, a one-year HSTS header is added automatically. After replacing certificate files or paths, use `POST /reload` so new handshakes pick up the new certificate.
@@ -601,7 +608,7 @@ curl.exe -X POST -H "Authorization: Bearer $env:HIGHWALL_ADMIN_TOKEN" http://127
 
 **Normal users are being throttled.** Fingerprints are correlated by `/24` or `/64` source prefix, so shared NAT, proxy pools, and monitoring probes can be affected. Start in `monitor` mode, then tune thresholds and slots; use route ACLs or source exceptions to separate normal traffic when necessary. In a local loopback stress test, all clients normally appear as `127.0.0.1`; if auto-ban or `agent_mode=block` is enabled, stress traffic and normal requests share one ban bucket. Bind test clients to distinct loopback sources such as `127.0.0.2`, or disable that containment path before comparing normal requests.
 
-**Why does HighWall not mitigate DDoS automatically?** It performs L7 signal detection and alerting only. Bandwidth-based L3/L4 DDoS, SYN floods, and scrubbing belong at the CDN, carrier, or scrubbing provider. HighWall may become unreachable before it can alert, so an external heartbeat is mandatory.
+**Which DDoS layer can HighWall mitigate automatically?** It can shed sustained L7 overload after traffic reaches the proxy, preserving process and upstream capacity. It cannot absorb bandwidth-based L3/L4 DDoS, spoofed-source SYN floods, or carrier-side congestion; those still belong at the CDN, carrier, or scrubbing provider. HighWall may become unreachable before it can alert, so an external heartbeat and upstream scrubbing integration remain mandatory.
 
 ## Deployment principles
 

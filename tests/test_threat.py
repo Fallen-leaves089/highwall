@@ -478,8 +478,8 @@ class DdosDetectorTests(unittest.TestCase):
             overrides={
                 "ddos_detection": {
                     "enabled": True,
-                    "window_seconds": 1,
-                    "request_rate_threshold": 2,
+                    "window_seconds": 5,
+                    "request_rate_threshold": 0.5,
                     "global_rejection_ratio": 0.2,
                     "connection_saturation": 0.8,
                     "tls_failure_threshold": 2,
@@ -488,6 +488,10 @@ class DdosDetectorTests(unittest.TestCase):
                     "cooldown_seconds": 60,
                     "escalation_seconds": 5,
                     "recovery_seconds": 2,
+                    "shed_when_triggered": True,
+                    "shed_after_seconds": 2,
+                    "probe_interval_seconds": 2,
+                    "shed_retry_after_seconds": 3,
                 }
             },
         ).ddos_detection
@@ -496,7 +500,16 @@ class DdosDetectorTests(unittest.TestCase):
             detector.record_request(connection_load=0.9)
         first = detector.evaluate()
         self.assertTrue(first.triggered)
+        self.assertFalse(first.containment_required)
         self.assertEqual(first.alerts[0]["event"], "ddos_suspected")
+        clock[0] = 12.0
+        detector.record_request(connection_load=0.9)
+        shedding = detector.evaluate()
+        self.assertTrue(shedding.containment_required)
+        self.assertTrue(detector.allow_containment_probe())
+        self.assertFalse(detector.allow_containment_probe())
+        clock[0] = 14.0
+        self.assertTrue(detector.allow_containment_probe())
         clock[0] = 16.0
         for _ in range(3):
             detector.record_request(connection_load=0.9)
@@ -506,8 +519,11 @@ class DdosDetectorTests(unittest.TestCase):
         self.assertEqual(first.alerts[0]["action"], "alert_and_check_l7_capacity")
         self.assertEqual(escalated.alerts[0]["severity"], "critical")
         self.assertEqual(escalated.alerts[0]["action"], "escalate_to_noc_and_check_edge_scrubbing")
-        clock[0] = 19.0
+        self.assertTrue(escalated.containment_required)
+        clock[0] = 23.0
         recovered = detector.evaluate()
+        self.assertFalse(recovered.containment_required)
+        self.assertTrue(detector.allow_containment_probe())
         self.assertEqual(recovered.alerts[0]["event"], "ddos_recovered")
         self.assertEqual(recovered.alerts[0]["action"], "monitor_and_preserve_evidence")
 
@@ -594,6 +610,23 @@ class ThreatConfigTests(unittest.TestCase):
             data["threat_detection"]["confirm_score"] = 10
             with self.assertRaises(ConfigError):
                 parse_config(data, directory)
+
+    def test_ddos_shedding_configuration_is_bounded(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            cases = [
+                {"shed_when_triggered": 1},
+                {"shed_after_seconds": 0},
+                {"probe_interval_seconds": 0},
+                {"shed_retry_after_seconds": 301},
+            ]
+            for fields in cases:
+                with self.subTest(fields=fields):
+                    with self.assertRaises(ConfigError):
+                        base_config(
+                            Path(directory),
+                            18080,
+                            overrides={"ddos_detection": fields},
+                        )
 
     def test_alerting_env_names_are_validated(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

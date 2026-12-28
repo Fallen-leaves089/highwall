@@ -298,6 +298,10 @@ class DdosDetectionConfig:
     cooldown_seconds: float
     escalation_seconds: float
     recovery_seconds: float
+    shed_when_triggered: bool
+    shed_after_seconds: float
+    probe_interval_seconds: float
+    shed_retry_after_seconds: float
 
 
 @dataclass(frozen=True)
@@ -1669,6 +1673,10 @@ def _parse_ddos_detection(value: Any) -> DdosDetectionConfig:
             "cooldown_seconds",
             "escalation_seconds",
             "recovery_seconds",
+            "shed_when_triggered",
+            "shed_after_seconds",
+            "probe_interval_seconds",
+            "shed_retry_after_seconds",
         },
     )
     return DdosDetectionConfig(
@@ -1724,6 +1732,32 @@ def _parse_ddos_detection(value: Any) -> DdosDetectionConfig:
             30.0,
             1.0,
             86400.0,
+        ),
+        shed_when_triggered=_bool(
+            raw.get("shed_when_triggered"),
+            f"{where}.shed_when_triggered",
+            False,
+        ),
+        shed_after_seconds=_number(
+            raw.get("shed_after_seconds"),
+            f"{where}.shed_after_seconds",
+            30.0,
+            1.0,
+            3600.0,
+        ),
+        probe_interval_seconds=_number(
+            raw.get("probe_interval_seconds"),
+            f"{where}.probe_interval_seconds",
+            5.0,
+            1.0,
+            300.0,
+        ),
+        shed_retry_after_seconds=_number(
+            raw.get("shed_retry_after_seconds"),
+            f"{where}.shed_retry_after_seconds",
+            5.0,
+            1.0,
+            300.0,
         ),
     )
 
