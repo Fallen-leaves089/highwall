@@ -11,6 +11,7 @@ from highwall_platform.detection_runner import DetectionRunner, DetectionRunnerE
 from highwall_platform.detection_store import DetectionStore
 from highwall_platform.event import build_event
 from highwall_platform.query import SQLiteEventQueryService
+from highwall_platform.source_adapters import normalize_agent_event
 from highwall_platform.store import EventStore
 
 
@@ -28,6 +29,48 @@ def _scan_events(count: int = 5):
         )
         for index in range(count)
     ]
+
+
+def _agent_event(
+    sequence: int,
+    *,
+    tool_id: str,
+    operation: str,
+    decision: str,
+):
+    return normalize_agent_event(
+        {
+            "schema_version": "highwall.agent-decision-audit.v1",
+            "sequence": sequence,
+            "recorded_at_unix_ms": 1798348800000 + sequence * 20_000,
+            "action_id": f"act_runner_{sequence:032d}",
+            "tenant_id": "tenant_demo",
+            "policy_id": "agent-policy",
+            "policy_sha256": "a" * 64,
+            "agent_id": "analysis-agent",
+            "agent_version": "1.0.0",
+            "session_id": "session-runner",
+            "principal_id": "svc-analyst",
+            "tool_id": tool_id,
+            "operation": operation,
+            "resource_sha256": "b" * 64,
+            "destination": "https://safe.example/upload",
+            "data_classification": "confidential",
+            "risk": "high",
+            "decision": decision,
+            "reason_code": "policy_decision",
+            "matched_rule_id": "agent-policy-rule",
+            "approval_id": (
+                "approval-runner"
+                if decision == "require_approval"
+                else None
+            ),
+            "previous_hash": f"{sequence - 1:064x}",
+            "record_hash": f"{sequence:064x}",
+        },
+        tenant_id="tenant_demo",
+        source_id="agent-gateway-main",
+    )
 
 
 class DetectionRunnerTests(unittest.TestCase):
@@ -113,6 +156,59 @@ class DetectionRunnerTests(unittest.TestCase):
                 )
             self.assertEqual(len(results), 1)
             sleep.assert_called_once_with(0.5)
+
+    def test_gateway_audit_runs_through_detection_into_a_campaign(self) -> None:
+        event_path = Path(self.temp.name) / "agent-events.sqlite3"
+        detection_path = Path(self.temp.name) / "agent-detections.sqlite3"
+        with EventStore(event_path) as event_store:
+            event_store.put_many(
+                [
+                    _agent_event(
+                        1,
+                        tool_id="shell",
+                        operation="execute",
+                        decision="require_approval",
+                    ),
+                    _agent_event(
+                        2,
+                        tool_id="http/send",
+                        operation="upload",
+                        decision="allow",
+                    ),
+                    _agent_event(
+                        3,
+                        tool_id="cloud/storage",
+                        operation="write",
+                        decision="deny",
+                    ),
+                ]
+            )
+
+        with SQLiteEventQueryService(event_path) as source, DetectionStore(
+            detection_path
+        ) as store:
+            result = DetectionRunner(
+                source,
+                store,
+                tenant_id="tenant_demo",
+            ).run_once()
+            findings = store.list_findings(
+                tenant_id="tenant_demo",
+                limit=100,
+            )
+            campaigns = store.list_campaigns(
+                tenant_id="tenant_demo",
+                limit=100,
+            )
+
+        self.assertIsNotNone(result.run)
+        self.assertEqual(
+            {finding.rule_id for finding in findings},
+            {"HW-APT-T1562-001", "HW-APT-T1562-002"},
+        )
+        self.assertEqual(result.campaigns, 1)
+        self.assertEqual(len(campaigns), 1)
+        self.assertEqual(len(result.run.case_drafts), 1)
 
     def test_configuration_rejects_out_of_range_values(self) -> None:
         cases = [

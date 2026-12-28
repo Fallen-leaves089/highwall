@@ -31,10 +31,12 @@
 - M3.9 campaign lifecycle：版本化状态机、append-only transition ledger 和人工推进。
 - M4.1 response policy：固定动作目录、目标/TTL/风险约束和审批执行前策略校验。
 - M4.2 response plans：服务端预览、严格校验、幂等创建待审批计划与创建审计。
+- M7.1 Agent Gateway decision audit canonical adapter and typed Workbench evidence.
+- M7.4 initial Agent tool-pivot rules：同一固定策略下的阻断后替代工具/操作尝试。
 - APT 工作台控制台 API（`console-api/`）与 Web 控制台（`console/`）。
 
-当前仍不是完整 M1，也不包含自动响应执行器；检测目前覆盖 5 个 P0 初始规则，
-其余 ATT&CK 技术和跨源战役关联仍在后续阶段。
+当前仍不是完整 M1，也不包含自动响应执行器；检测内置 7 条初始规则，其中两条只覆盖
+Agent Gateway 审计可证明的工具绕路窄场景，其他 ATT&CK 技术和跨源战役关联仍在后续阶段。
 
 ## APT 工作台（v0.1）
 

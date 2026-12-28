@@ -158,6 +158,7 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 | 48 | 响应动作有执行白名单，但没有统一目录和审批前策略校验 | 新增 `highwall.response-action-catalog.v1`、`/action-catalog`、`/approvals/{id}/policy`；校验 action、目标类型、最大目标数、最低风险、TTL、不可逆风险；审批和执行均 fail closed，违规审批写 `approval.refused`；新增 3 条目录/策略/审计用例 |
 | 52 | Preview 失败没有任何反馈，创建成功提示长期残留 | Preview 失败显示服务端返回的原因并提供「重试预览」入口，422 自动刷新预览失败时错误同样可见；创建成功提示在切换审批、切换状态筛选和新建草稿时清除，不再把上一条计划当成当前选中项 |
 | 53 | 端到端测试复用运行中的演示实例，验收结果受运行环境影响 | Playwright 改用专用端口（API 14094、控制台 5181），`reuseExistingServer` 关闭，测试前先重建产物；演示实例与测试后端生命周期分离，同一条命令在有无演示实例时结果一致 |
+| 54 | Agent 审计只能调查，无法识别策略阻断后的工具绕路 | 新增两条确定性规则：固定策略阻止同一会话的高风险资源动作后，不同工具/操作得到 allow 生成 P0，替代路径仍被阻断生成 P1；仅关联同租户、Agent、会话、策略哈希和资源哈希，5 分钟窗口；被阻断动作详情进入 Finding/CaseDraft/Campaign 证据链。新增正例、同路径、换策略、超窗和低风险反例 |
 | 54 | 持久化键直接拼接租户与主体，含分隔符的标识可能撞键 | 键的两段分别做百分号编码并转义分隔符，读取时再校验归属；新增「租户 ID 含分隔符」用例，断言不误恢复其它作用域的草稿 |
 | 49 | 响应计划只能来自 fixture 或检测器，操作员无法受控创建 | 新增 `/approvals/plans/preview` 与幂等 `POST /approvals`；服务端从目录计算最低风险、规范目标、TTL、脱敏文本和最终计划哈希；同一请求 ID 同计划幂等、不同计划 409；创建写 `approval.created` 审计；新增 2 条预览/幂等/无效计划用例 |
 
@@ -181,7 +182,9 @@ TanStack Query 和 Lucide 图标，样式为单一 CSS 主题。
 - 原子管理写要求审计与控制面位于同一个 PostgreSQL 数据库，因此当前不允许独立审计 DSN。
   独立审计存储、哈希链和 WORM 需要后续通过受审计的复制/导出链路实现。
 - 检测队列默认是空的；只有配置 `WORKBENCH_DETECTION_DATABASE` 并写入平台 detection
-  SQLite 后才会显示 Finding。M2.1 仍只有 5 条初始 P0 规则，不连接真实 IdP/EDR/网络源。
+  SQLite 后才会显示 Finding。当前内置 7 条规则，包括 M2.1 的 5 条初始规则和 M7.4
+  的两条 Agent 工具绕路规则；后两者只覆盖 Gateway 权威审计能够证明的窄场景，不包含
+  提示注入、记忆投毒或完整 Agent 行为关联。
 - 持续检测目前基于 SQLite QueryService；ClickHouse 生产源可复用 `EventQueryService` 接口，
   但尚未完成跨源 connector、调度 HA、死信重试和检测 SLO 演练。
 - 连接器健康状态当前保存在本地 SQLite，尚未复制到 PostgreSQL/ClickHouse，也没有外部告警

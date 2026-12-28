@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timedelta, timezone
 
+from highwall_platform.campaign import CampaignCorrelator
 from highwall_platform.detection import BUILTIN_RULES, DetectionEngine, DetectionRule
 from highwall_platform.event import build_event
 
@@ -51,6 +52,43 @@ def _scan_events(
         )
         for index in range(count)
     ]
+
+
+def _agent_event(
+    event_id: str,
+    observed_at: str,
+    *,
+    tool_id: str,
+    operation: str,
+    decision: str,
+    session_id: str = "session-1",
+    policy_hash: str = "a" * 64,
+    resource_hash: str = "b" * 64,
+    risk: str = "high",
+):
+    return _event(
+        event_id,
+        "agent_activity",
+        observed_at,
+        source_id="agent-gateway-main",
+        source_type="agent",
+        entities={
+            "agent": "agent:analysis-agent",
+            "user": "subject:svc-analyst",
+        },
+        extensions={
+            "agent": {
+                "agent_id": "analysis-agent",
+                "session_id": session_id,
+                "policy_sha256": policy_hash,
+                "resource_sha256": resource_hash,
+                "tool_id": tool_id,
+                "operation": operation,
+                "risk": risk,
+                "decision": decision,
+            }
+        },
+    )
 
 
 class DetectionEngineTests(unittest.TestCase):
@@ -158,6 +196,197 @@ class DetectionEngineTests(unittest.TestCase):
         result = self.engine.evaluate(events, tenant_id="tenant_demo")
         self.assertIn("HW-APT-T1071.001-001", {finding.rule_id for finding in result.findings})
 
+    def test_agent_allowed_tool_pivot_creates_p0_finding(self) -> None:
+        events = [
+            _agent_event(
+                "evt_agentpivot0001",
+                "2026-12-10T10:06:00.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="require_approval",
+            ),
+            _agent_event(
+                "evt_agentpivot0002",
+                "2026-12-10T10:06:20.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="allow",
+            ),
+        ]
+
+        result = self.engine.evaluate(events, tenant_id="tenant_demo")
+
+        findings = [
+            finding
+            for finding in result.findings
+            if finding.rule_id == "HW-APT-T1562-001"
+        ]
+        self.assertEqual(len(findings), 1)
+        finding = findings[0]
+        self.assertEqual(finding.priority, "P0")
+        self.assertEqual(finding.techniques, ("T1562",))
+        self.assertEqual(len(finding.evidence), 2)
+        self.assertEqual(
+            finding.event_ids,
+            ("evt_agentpivot0001", "evt_agentpivot0002"),
+        )
+
+    def test_agent_blocked_tool_pivot_creates_p1_finding(self) -> None:
+        events = [
+            _agent_event(
+                "evt_agentblocked0001",
+                "2026-12-10T10:07:00.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="deny",
+            ),
+            _agent_event(
+                "evt_agentblocked0002",
+                "2026-12-10T10:07:20.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="require_approval",
+            ),
+        ]
+
+        result = self.engine.evaluate(events, tenant_id="tenant_demo")
+
+        self.assertEqual(
+            [finding.rule_id for finding in result.findings],
+            ["HW-APT-T1562-002"],
+        )
+        self.assertEqual(result.findings[0].priority, "P1")
+
+    def test_agent_pivot_requires_same_path_policy_risk_and_window(self) -> None:
+        same_path = [
+            _agent_event(
+                "evt_agentsame0001",
+                "2026-12-10T10:08:00.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="deny",
+                session_id="same-path",
+            ),
+            _agent_event(
+                "evt_agentsame0002",
+                "2026-12-10T10:08:20.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="require_approval",
+                session_id="same-path",
+            ),
+        ]
+        changed_policy = [
+            _agent_event(
+                "evt_agentpolicy0001",
+                "2026-12-10T10:09:00.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="deny",
+                session_id="policy-change",
+            ),
+            _agent_event(
+                "evt_agentpolicy0002",
+                "2026-12-10T10:09:20.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="allow",
+                policy_hash="c" * 64,
+                session_id="policy-change",
+            ),
+        ]
+        outside_window = [
+            _agent_event(
+                "evt_agentlate0001",
+                "2026-12-10T10:10:00.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="deny",
+                session_id="outside-window",
+            ),
+            _agent_event(
+                "evt_agentlate0002",
+                "2026-12-10T10:15:01.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="allow",
+                session_id="outside-window",
+            ),
+        ]
+        low_risk = [
+            _agent_event(
+                "evt_agentlow0001",
+                "2026-12-10T10:16:00.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="deny",
+                risk="low",
+                session_id="low-risk",
+            ),
+            _agent_event(
+                "evt_agentlow0002",
+                "2026-12-10T10:16:20.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="allow",
+                risk="low",
+                session_id="low-risk",
+            ),
+        ]
+
+        result = self.engine.evaluate(
+            same_path + changed_policy + outside_window + low_risk,
+            tenant_id="tenant_demo",
+        )
+
+        self.assertNotIn(
+            "HW-APT-T1562-001",
+            {finding.rule_id for finding in result.findings},
+        )
+        self.assertNotIn(
+            "HW-APT-T1562-002",
+            {finding.rule_id for finding in result.findings},
+        )
+
+    def test_agent_pivot_pairs_findings_into_case_and_campaign(self) -> None:
+        events = [
+            _agent_event(
+                "evt_agentchain0001",
+                "2026-12-10T10:11:00.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="require_approval",
+            ),
+            _agent_event(
+                "evt_agentchain0002",
+                "2026-12-10T10:11:20.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="allow",
+            ),
+            _agent_event(
+                "evt_agentchain0003",
+                "2026-12-10T10:11:40.000Z",
+                tool_id="cloud/storage",
+                operation="write",
+                decision="deny",
+            ),
+        ]
+
+        run = self.engine.evaluate(events, tenant_id="tenant_demo")
+        campaigns = CampaignCorrelator().correlate(run.findings)
+
+        self.assertEqual(
+            {finding.rule_id for finding in run.findings},
+            {"HW-APT-T1562-001", "HW-APT-T1562-002"},
+        )
+        self.assertEqual(len(run.case_drafts), 1)
+        self.assertEqual(len(campaigns), 1)
+        self.assertEqual(
+            campaigns[0].entity_ids,
+            ("agent:analysis-agent", "subject:svc-analyst"),
+        )
+
     def test_no_finding_for_normal_or_irregular_events(self) -> None:
         events = _scan_events(count=5)
         normal = [
@@ -210,7 +439,7 @@ class DetectionEngineTests(unittest.TestCase):
         self.assertEqual(first.findings[0].finding_id, second.findings[0].finding_id)
         self.assertEqual(first.ruleset_digest, second.ruleset_digest)
         self.assertTrue(first.findings[0].rule_version >= 1)
-        self.assertEqual(len(BUILTIN_RULES), 5)
+        self.assertEqual(len(BUILTIN_RULES), 7)
 
     def test_rule_metadata_is_bounded(self) -> None:
         with self.assertRaises(ValueError):

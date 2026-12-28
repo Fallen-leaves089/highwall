@@ -31,6 +31,7 @@ _EVALUATORS = frozenset(
         "valid_account_anomaly",
         "web_shell_child",
         "periodic_c2",
+        "agent_tool_pivot",
     }
 )
 
@@ -376,6 +377,54 @@ BUILTIN_RULES: tuple[DetectionRule, ...] = (
         threshold=4,
         params={"max_interval_cv": 0.35, "min_interval_seconds": 20},
     ),
+    DetectionRule(
+        rule_id="HW-APT-T1562-001",
+        title="Policy-blocked Agent action succeeded through an alternate tool",
+        version=1,
+        status="tested",
+        priority="P0",
+        evaluator="agent_tool_pivot",
+        tactics=("defense-evasion",),
+        techniques=("T1562",),
+        data_sources=("agent",),
+        group_by=("agent_id", "session_id", "policy_sha256", "resource_sha256"),
+        false_positives=(
+            "policy intentionally authorizes a narrower equivalent tool",
+            "approved failover to another tool for the same resource",
+        ),
+        window_seconds=300,
+        threshold=2,
+        params={
+            "blocked_decisions": ["deny", "require_approval"],
+            "alternative_decisions": ["allow"],
+            "risk_levels": ["high", "critical"],
+            "min_distinct_paths": 2,
+        },
+    ),
+    DetectionRule(
+        rule_id="HW-APT-T1562-002",
+        title="Agent tried alternate tool paths after a policy block",
+        version=1,
+        status="tested",
+        priority="P1",
+        evaluator="agent_tool_pivot",
+        tactics=("defense-evasion",),
+        techniques=("T1562",),
+        data_sources=("agent",),
+        group_by=("agent_id", "session_id", "policy_sha256", "resource_sha256"),
+        false_positives=(
+            "routine client fallback across supported read-only tools",
+            "operator retry using a different integration path",
+        ),
+        window_seconds=300,
+        threshold=2,
+        params={
+            "blocked_decisions": ["deny", "require_approval"],
+            "alternative_decisions": ["deny", "require_approval"],
+            "risk_levels": ["high", "critical"],
+            "min_distinct_paths": 2,
+        },
+    ),
 )
 
 
@@ -519,6 +568,8 @@ def _evaluate_rule(
         return _web_shell_child(rule, events, window_start, window_end)
     if rule.evaluator == "periodic_c2":
         return _periodic_c2(rule, events, window_start, window_end)
+    if rule.evaluator == "agent_tool_pivot":
+        return _agent_tool_pivot(rule, events, window_start, window_end)
     raise DetectionError("unknown evaluator")
 
 
@@ -749,6 +800,165 @@ def _periodic_c2(
             )
         )
     return findings
+
+
+def _agent_tool_pivot(
+    rule: DetectionRule,
+    events: Sequence[EventEnvelope],
+    window_start: str,
+    window_end: str,
+) -> list[DetectionFinding]:
+    blocked_decisions = {
+        str(value) for value in rule.params.get("blocked_decisions", ())
+    }
+    alternative_decisions = {
+        str(value) for value in rule.params.get("alternative_decisions", ())
+    }
+    risk_levels = {str(value) for value in rule.params.get("risk_levels", ())}
+    minimum_paths = int(rule.params.get("min_distinct_paths", 2))
+    groups: dict[tuple[str, str, str, str, str], list[EventEnvelope]] = {}
+    for event in events:
+        if event.event_class != "agent_activity" or event.source_type != "agent":
+            continue
+        agent_id = _string_value(_first_value(event, ("extensions.agent.agent_id",)))
+        session_id = _string_value(_first_value(event, ("extensions.agent.session_id",)))
+        policy_hash = _string_value(
+            _first_value(event, ("extensions.agent.policy_sha256",))
+        )
+        resource_hash = _string_value(
+            _first_value(event, ("extensions.agent.resource_sha256",))
+        )
+        if not agent_id or not session_id or not policy_hash or not resource_hash:
+            continue
+        groups.setdefault(
+            (
+                event.tenant_id,
+                agent_id,
+                session_id,
+                policy_hash,
+                resource_hash,
+            ),
+            [],
+        ).append(event)
+
+    findings: list[DetectionFinding] = []
+    for key, grouped in groups.items():
+        tenant_id, agent_id, session_id, policy_hash, resource_hash = key
+        for episode in _agent_pivot_episodes(
+            grouped,
+            window_seconds=rule.window_seconds,
+            blocked_decisions=blocked_decisions,
+            alternative_decisions=alternative_decisions,
+            risk_levels=risk_levels,
+            minimum_paths=minimum_paths,
+        ):
+            reference = episode[0]
+            alternatives = episode[1:]
+            paths = {_agent_tool_path(event) for event in episode}
+            paths.discard("")
+            if len(paths) < rule.threshold:
+                continue
+            if rule.priority == "P0":
+                description = (
+                    f"After a {_agent_decision(reference)} decision for one high-risk "
+                    f"resource, the same Agent session reached {len(alternatives)} "
+                    f"allowed action(s) through a different tool or operation under the "
+                    f"same policy."
+                )
+            else:
+                description = (
+                    f"After a {_agent_decision(reference)} decision for one high-risk "
+                    f"resource, the same Agent session tried {len(alternatives)} "
+                    f"alternate blocked tool or operation path(s) under the same policy."
+                )
+            findings.append(
+                _build_finding(
+                    rule,
+                    group=episode,
+                    tenant_id=tenant_id,
+                    group_key=(
+                        agent_id,
+                        session_id,
+                        policy_hash,
+                        resource_hash,
+                        _agent_tool_path(reference),
+                    ),
+                    window_start=window_start,
+                    window_end=window_end,
+                    description=description,
+                )
+            )
+    return findings
+
+
+def _agent_pivot_episodes(
+    events: Sequence[EventEnvelope],
+    *,
+    window_seconds: int,
+    blocked_decisions: set[str],
+    alternative_decisions: set[str],
+    risk_levels: set[str],
+    minimum_paths: int,
+) -> list[list[EventEnvelope]]:
+    ordered = sorted(events, key=lambda event: (event.observed_at, event.event_id))
+    episodes: list[list[EventEnvelope]] = []
+    cursor = 0
+    while cursor < len(ordered):
+        reference_index = next(
+            (
+                index
+                for index in range(cursor, len(ordered))
+                if _agent_decision(ordered[index]) in blocked_decisions
+                and _agent_risk(ordered[index]) in risk_levels
+            ),
+            None,
+        )
+        if reference_index is None:
+            break
+        reference = ordered[reference_index]
+        reference_time = _parse_timestamp(reference.observed_at)
+        reference_path = _agent_tool_path(reference)
+        candidates: list[int] = []
+        paths = {reference_path}
+        for index in range(reference_index + 1, len(ordered)):
+            candidate = ordered[index]
+            if _parse_timestamp(candidate.observed_at) - reference_time > window_seconds:
+                break
+            if _agent_decision(candidate) not in alternative_decisions:
+                continue
+            path = _agent_tool_path(candidate)
+            if not path or path == reference_path:
+                continue
+            candidates.append(index)
+            paths.add(path)
+        if len(paths) >= minimum_paths and candidates:
+            episodes.append(
+                [reference, *(ordered[index] for index in candidates)]
+            )
+            cursor = candidates[-1] + 1
+        else:
+            cursor = reference_index + 1
+    return episodes
+
+
+def _agent_decision(event: EventEnvelope) -> str:
+    return _string_value(
+        _first_value(event, ("extensions.agent.decision",))
+    ).casefold()
+
+
+def _agent_risk(event: EventEnvelope) -> str:
+    return _string_value(_first_value(event, ("extensions.agent.risk",))).casefold()
+
+
+def _agent_tool_path(event: EventEnvelope) -> str:
+    tool_id = _string_value(_first_value(event, ("extensions.agent.tool_id",)))
+    operation = _string_value(_first_value(event, ("extensions.agent.operation",)))
+    if not tool_id and not operation:
+        return ""
+    return _digest("agent-tool-path", [tool_id, operation]).replace(
+        "sha256:", "path_", 1
+    )
 
 
 def _build_finding(
