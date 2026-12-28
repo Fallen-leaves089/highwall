@@ -8,6 +8,7 @@ from highwall_platform.detection import DetectionEngine
 from highwall_platform.event import build_event
 from highwall_platform.source_adapters import (
     SourceAdapterError,
+    normalize_agent_event,
     normalize_cloud_event,
     normalize_edr_event,
     normalize_idp_event,
@@ -49,6 +50,83 @@ def _scan_events():
 
 
 class SourceAdapterTests(unittest.TestCase):
+    def test_agent_decision_audit_is_normalized_without_raw_resource(self) -> None:
+        event = normalize_agent_event(
+            {
+                "schema_version": "highwall.agent-decision-audit.v1",
+                "sequence": 2,
+                "recorded_at_unix_ms": 1798348800000,
+                "action_id": "act_0123456789abcdef0123456789abcdef",
+                "tenant_id": "tenant_demo",
+                "policy_id": "policy-1",
+                "policy_sha256": "a" * 64,
+                "agent_id": "research-agent",
+                "agent_version": "1.0.0",
+                "session_id": "session-1",
+                "principal_id": "alice@example.com",
+                "tool_id": "http/send",
+                "operation": "post",
+                "resource_sha256": "b" * 64,
+                "destination": "https://example.test/" + "a" * 600,
+                "data_classification": "confidential",
+                "risk": "high",
+                "decision": "require_approval",
+                "reason_code": "approval_required",
+                "matched_rule_id": "rules/http.send@prod",
+                "approval_id": "apr_0123456789abcdef0123456789abcdef",
+                "previous_hash": "c" * 64,
+                "record_hash": "d" * 64,
+            },
+            tenant_id="tenant_demo",
+            source_id="agent-gateway-main",
+        )
+        self.assertEqual(event.source_type, "agent")
+        self.assertEqual(event.event_class, "agent_activity")
+        self.assertEqual(event.entities["agent"], "agent:research-agent")
+        self.assertTrue(event.entities["user"].startswith("subject:sha256:"))
+        self.assertEqual(event.extensions["agent"]["decision"], "require_approval")
+        self.assertEqual(event.extensions["agent"]["resource_sha256"], "b" * 64)
+        self.assertEqual(event.extensions["agent"]["principal_id"], "alice@example.com")
+        self.assertEqual(len(event.extensions["agent"]["destination"]), 621)
+        self.assertNotIn("resource", event.extensions["agent"])
+
+    def test_agent_audit_rejects_tenant_mismatch_and_freeform_fields(self) -> None:
+        record = {
+            "schema_version": "highwall.agent-decision-audit.v1",
+            "sequence": 1,
+            "recorded_at_unix_ms": 1798348800000,
+            "action_id": "act_0123456789abcdef0123456789abcdef",
+            "tenant_id": "other_tenant",
+            "policy_id": "policy-1",
+            "policy_sha256": "a" * 64,
+            "agent_id": "research-agent",
+            "agent_version": "1.0.0",
+            "session_id": "session-1",
+            "principal_id": "user:alice",
+            "tool_id": "http",
+            "operation": "post",
+            "resource_sha256": "b" * 64,
+            "destination": "external",
+            "data_classification": "confidential",
+            "risk": "high",
+            "decision": "deny",
+            "reason_code": "rule_denied",
+            "matched_rule_id": "deny-http",
+            "approval_id": "",
+            "previous_hash": "c" * 64,
+            "record_hash": "d" * 64,
+        }
+        with self.assertRaises(SourceAdapterError):
+            normalize_agent_event(
+                record, tenant_id="tenant_demo", source_id="agent-main"
+            )
+        record["tenant_id"] = "tenant_demo"
+        record["raw_prompt"] = "must not be accepted"
+        with self.assertRaises(SourceAdapterError):
+            normalize_agent_event(
+                record, tenant_id="tenant_demo", source_id="agent-main"
+            )
+
     def test_idp_edr_network_and_cloud_records_are_bounded(self) -> None:
         idp = _idp("failed", 1, "203.0.113.1")
         self.assertEqual(idp.source_type, "idp")

@@ -194,6 +194,10 @@ class ClickHouseTests(unittest.TestCase):
                 "tenant_demo",
                 source_id="edge-main",
                 entity_id="asset-web-public",
+                compatibility_mode="business_compatible",
+                agent_id="analysis-agent",
+                tool_id="http/send",
+                agent_decision="require_approval",
                 keyword="blocked",
                 limit=10,
             )
@@ -204,6 +208,18 @@ class ClickHouseTests(unittest.TestCase):
         self.assertIn("{source:String}", query)
         self.assertIn("{entity:String}", query)
         self.assertIn("{keyword:String}", query)
+        self.assertIn("{compatibility_mode:String}", query)
+        self.assertIn("{agent_id:String}", query)
+        self.assertIn("{tool_id:String}", query)
+        self.assertIn("{agent_decision:String}", query)
+        parameters = _ClickHouseHandler.requests[-1]["parameters"]
+        self.assertEqual(
+            parameters["param_compatibility_mode"],
+            "business_compatible",
+        )
+        self.assertEqual(parameters["param_agent_id"], "analysis-agent")
+        self.assertEqual(parameters["param_tool_id"], "http/send")
+        self.assertEqual(parameters["param_agent_decision"], "require_approval")
 
     def test_query_deadline_is_enforced_before_http(self) -> None:
         sink = ClickHouseEventSink(ClickHouseConfig(endpoint=self.url, ensure_schema=False))

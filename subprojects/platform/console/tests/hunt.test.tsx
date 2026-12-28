@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HuntPage } from '../src/features/hunt/HuntPage';
 import {
+  agentEventFixture,
   envelope,
   entityFixture,
   installFetchMock,
@@ -10,6 +11,17 @@ import {
   sessionPayload,
   timelineFixture,
 } from './helpers';
+
+const HUNT_SUMMARY = {
+  matched: 1,
+  limit: 100,
+  truncated: false,
+  scanned: 1,
+  elapsed_ms: 4,
+  window_start: '2026-12-09T00:00:00.000Z',
+  window_end: '2026-12-10T00:00:00.000Z',
+  sources: ['edge-main'],
+};
 
 describe('HuntPage', () => {
   it('rejects a result limit outside the budget before calling the API', async () => {
@@ -193,5 +205,92 @@ describe('HuntPage', () => {
       const after = fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/v1/query')).length;
       expect(after).toBeGreaterThan(before);
     });
+  });
+
+  it('sends the compatibility mode, the agent, the tool and the agent decision with the query', async () => {
+    const fetchMock = installFetchMock({
+      'GET /api/v1/session': { body: envelope(sessionPayload) },
+      'GET /api/v1/queries': { body: envelope([], { total: 0 }) },
+      'POST /api/v1/query': { body: envelope({ events: [], summary: HUNT_SUMMARY }) },
+    });
+    renderWithProviders(<HuntPage />, '/hunt');
+
+    await userEvent.selectOptions(await screen.findByLabelText('Compatibility mode'), 'business_compatible');
+    await userEvent.type(screen.getByLabelText('Agent ID'), 'analysis-agent');
+    await userEvent.type(screen.getByLabelText('Tool ID'), 'browser-tool');
+    await userEvent.selectOptions(screen.getByLabelText('Agent decision'), 'require_approval');
+    await userEvent.click(screen.getByRole('button', { name: /run query/i }));
+
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find((entry) => String(entry[0]).includes('/api/v1/query'));
+      expect(call).toBeDefined();
+      const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>;
+      expect(body.compatibility_mode).toBe('business_compatible');
+      expect(body.agent_id).toBe('analysis-agent');
+      expect(body.tool_id).toBe('browser-tool');
+      expect(body.agent_decision).toBe('require_approval');
+    });
+  });
+
+  it('refuses an agent identifier with a space before the request leaves the browser', async () => {
+    const fetchMock = installFetchMock({
+      'GET /api/v1/session': { body: envelope(sessionPayload) },
+      'GET /api/v1/queries': { body: envelope([], { total: 0 }) },
+      'POST /api/v1/query': { body: envelope({ events: [], summary: HUNT_SUMMARY }) },
+    });
+    renderWithProviders(<HuntPage />, '/hunt');
+
+    await userEvent.type(await screen.findByLabelText('Agent ID'), 'analysis agent');
+    await userEvent.click(screen.getByRole('button', { name: /run query/i }));
+
+    expect(await screen.findByTestId('hunt-error')).toHaveTextContent(
+      'The agent and tool identifiers may not contain spaces or control characters.',
+    );
+    const queryCalls = fetchMock.mock.calls.filter((call) => String(call[0]).includes('/api/v1/query'));
+    expect(queryCalls).toHaveLength(0);
+  });
+
+  it('shows the compatibility mode and the agent decision of a result', async () => {
+    installFetchMock({
+      'GET /api/v1/session': { body: envelope(sessionPayload) },
+      'GET /api/v1/queries': { body: envelope([], { total: 0 }) },
+      'POST /api/v1/query': {
+        body: envelope({ events: [agentEventFixture], summary: HUNT_SUMMARY }),
+      },
+    });
+    renderWithProviders(<HuntPage />, '/hunt');
+
+    await userEvent.click(await screen.findByRole('button', { name: /run query/i }));
+
+    const table = await screen.findByTestId('hunt-table');
+    expect(within(table).getByTestId('compatibility-strict')).toHaveTextContent('Strict');
+    expect(within(table).getByTestId('agent-decision-allow')).toHaveTextContent('Agent allow');
+    // The event decision and the agent decision are two different verdicts.
+    expect(within(table).getByTestId('decision-observed')).toBeInTheDocument();
+  });
+
+  it('shows the agent gateway evidence in the event drawer', async () => {
+    installFetchMock({
+      'GET /api/v1/session': { body: envelope(sessionPayload) },
+      'GET /api/v1/queries': { body: envelope([], { total: 0 }) },
+      'POST /api/v1/query': {
+        body: envelope({ events: [agentEventFixture], summary: HUNT_SUMMARY }),
+      },
+    });
+    renderWithProviders(<HuntPage />, '/hunt');
+
+    await userEvent.click(await screen.findByRole('button', { name: /run query/i }));
+    const table = await screen.findByTestId('hunt-table');
+    await userEvent.click(within(table).getByTestId('hunt-event'));
+
+    const evidence = await screen.findByTestId('agent-evidence');
+    expect(within(evidence).getByText('analysis-agent')).toBeInTheDocument();
+    expect(within(evidence).getByText('browser-tool')).toBeInTheDocument();
+    expect(within(evidence).getByText('read_report')).toBeInTheDocument();
+    expect(within(evidence).getByText('svc-analyst')).toBeInTheDocument();
+    expect(within(evidence).getByText('https://console.example.test/reports/2026-12-09')).toBeInTheDocument();
+    expect(within(evidence).getByText('policy_match')).toBeInTheDocument();
+    expect(within(evidence).getByText('rule-gw-0001')).toBeInTheDocument();
+    expect(within(evidence).getByText('d'.repeat(64))).toBeInTheDocument();
   });
 });

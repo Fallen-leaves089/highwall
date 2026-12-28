@@ -113,7 +113,16 @@ class CaseDetailTests(unittest.TestCase):
         observed = [event["observed_at"] for event in events]
         self.assertEqual(observed, sorted(observed))
         for event in events:
-            for field in ("observed_at", "source_id", "title", "decision", "rule_ids", "evidence_digest"):
+            for field in (
+                "observed_at",
+                "source_id",
+                "title",
+                "decision",
+                "compatibility_mode",
+                "agent",
+                "rule_ids",
+                "evidence_digest",
+            ):
                 self.assertIn(field, event)
 
         filtered = self.client.get(

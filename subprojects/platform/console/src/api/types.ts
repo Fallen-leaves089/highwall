@@ -3,6 +3,7 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'informational';
 export type CaseStatus = 'open' | 'triage' | 'contained' | 'closed' | 'false_positive';
 
 export type TimelineEventType =
+  | 'agent'
   | 'detection'
   | 'identity'
   | 'network'
@@ -10,6 +11,43 @@ export type TimelineEventType =
   | 'response'
   | 'access'
   | 'policy';
+
+/** The compatibility mode an event was recorded under. */
+export type CompatibilityMode = 'strict' | 'business_compatible';
+
+/** The verdict of the Agent Gateway for one agent action. */
+export type AgentDecision = 'allow' | 'deny' | 'require_approval';
+
+export type AgentRisk = 'low' | 'medium' | 'high' | 'critical';
+
+/**
+ * The trusted projection of one Agent Gateway decision.
+ *
+ * The fields mirror the console API contract. `matched_rule_id` and
+ * `approval_id` are empty when the gateway did not report them.
+ */
+export interface AgentEventContext {
+  action_id: string;
+  policy_id: string;
+  policy_sha256: string;
+  agent_id: string;
+  agent_version: string;
+  session_id: string;
+  principal_id: string;
+  tool_id: string;
+  operation: string;
+  resource_sha256: string;
+  destination: string;
+  data_classification: string;
+  risk: AgentRisk;
+  decision: AgentDecision;
+  reason_code: string;
+  matched_rule_id: string;
+  approval_id: string;
+  audit_sequence: number;
+  previous_hash: string;
+  record_hash: string;
+}
 
 export type Decision =
   | 'blocked'
@@ -98,6 +136,9 @@ export interface TimelineEvent {
   description: string;
   source_id: string;
   source_type: string;
+  compatibility_mode: CompatibilityMode | null;
+  /** The Agent Gateway context. It is not the event decision. */
+  agent: AgentEventContext | null;
   rule_ids: string[];
   entity_ids: string[];
   decision: Decision;
@@ -350,6 +391,10 @@ export interface QueryRequestBody {
   event_class?: string;
   event_type?: string;
   entity_id?: string;
+  compatibility_mode?: CompatibilityMode | null;
+  agent_id?: string;
+  tool_id?: string;
+  agent_decision?: AgentDecision | null;
   keyword?: string;
   start_time?: string;
   end_time?: string;

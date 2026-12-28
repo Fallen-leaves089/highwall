@@ -495,7 +495,11 @@ def _parse_spec(value: Mapping[str, Any], base_directory: Path, index: int) -> C
         },
     )
     connector_id = _safe_identifier(value.get("connector_id"), "connector_id")
-    source_type = _choice(value.get("source_type"), {"idp", "edr", "network", "cloud"}, "source_type")
+    source_type = _choice(
+        value.get("source_type"),
+        {"agent", "idp", "edr", "network", "cloud"},
+        "source_type",
+    )
     tenant_id = _safe_identifier(value.get("tenant_id"), "tenant_id")
     source_id = _safe_identifier(value.get("source_id"), "source_id")
     source_path = _resolve_data_path(value.get("input"), base_directory, "input")

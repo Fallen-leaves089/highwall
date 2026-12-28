@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from .event import EventEnvelope, build_event, canonical_timestamp, stable_event_id
@@ -295,6 +296,127 @@ def normalize_cloud_event(
     )
 
 
+def normalize_agent_event(
+    record: Mapping[str, Any],
+    *,
+    tenant_id: str,
+    source_id: str,
+) -> EventEnvelope:
+    """Normalize one Agent Action Gateway decision audit record."""
+
+    _check_record(
+        record,
+        {
+            "schema_version",
+            "sequence",
+            "recorded_at_unix_ms",
+            "action_id",
+            "tenant_id",
+            "policy_id",
+            "policy_sha256",
+            "agent_id",
+            "agent_version",
+            "session_id",
+            "principal_id",
+            "tool_id",
+            "operation",
+            "resource_sha256",
+            "destination",
+            "data_classification",
+            "risk",
+            "decision",
+            "reason_code",
+            "matched_rule_id",
+            "approval_id",
+            "previous_hash",
+            "record_hash",
+        },
+    )
+    if record.get("schema_version") != "highwall.agent-decision-audit.v1":
+        raise SourceAdapterError("agent audit schema_version is unsupported")
+    if _agent_identifier(record.get("tenant_id"), "tenant_id") != tenant_id:
+        raise SourceAdapterError("agent audit tenant_id does not match the connector scope")
+    sequence = _required_positive_int(record.get("sequence"), "sequence")
+    recorded_at = _unix_ms_timestamp(
+        record.get("recorded_at_unix_ms"), "recorded_at_unix_ms"
+    )
+    action_id = _agent_identifier(record.get("action_id"), "action_id")
+    policy_id = _agent_identifier(record.get("policy_id"), "policy_id")
+    policy_sha256 = _required_sha256(record.get("policy_sha256"), "policy_sha256")
+    agent_id = _agent_identifier(record.get("agent_id"), "agent_id")
+    agent_version = _agent_identifier(record.get("agent_version"), "agent_version")
+    session_id = _agent_identifier(record.get("session_id"), "session_id")
+    principal_id = _agent_identifier(record.get("principal_id"), "principal_id")
+    tool_id = _agent_identifier(record.get("tool_id"), "tool_id")
+    operation = _agent_identifier(record.get("operation"), "operation")
+    resource_sha256 = _required_sha256(
+        record.get("resource_sha256"), "resource_sha256"
+    )
+    destination = _agent_text(record.get("destination"), "destination", 2048)
+    data_classification = _agent_identifier(
+        record.get("data_classification"), "data_classification"
+    )
+    risk = _enum_text(
+        record.get("risk"),
+        "risk",
+        {"low", "medium", "high", "critical"},
+    )
+    decision = _enum_text(
+        record.get("decision"),
+        "decision",
+        {"allow", "deny", "require_approval"},
+    )
+    reason_code = _agent_identifier(record.get("reason_code"), "reason_code")
+    matched_rule_id = _optional_agent_identifier(
+        record.get("matched_rule_id"), "matched_rule_id"
+    )
+    approval_id = _optional_agent_identifier(record.get("approval_id"), "approval_id")
+    previous_hash = _required_sha256(record.get("previous_hash"), "previous_hash")
+    record_hash = _required_sha256(record.get("record_hash"), "record_hash")
+    normalized_record = dict(record)
+    normalized_record["observed_at"] = recorded_at
+    normalized_record["source_event_id"] = f"{action_id}:{sequence}"
+    agent_entity = _entity_id("agent", agent_id)
+    user_entity = _entity_id("subject", principal_id)
+    entities = {"agent": agent_entity, "user": user_entity}
+    extensions = {
+        "agent": _compact(
+            {
+                "action_id": action_id,
+                "policy_id": policy_id,
+                "policy_sha256": policy_sha256,
+                "agent_id": agent_id,
+                "agent_version": agent_version,
+                "session_id": session_id,
+                "principal_id": principal_id,
+                "tool_id": tool_id,
+                "operation": operation,
+                "resource_sha256": resource_sha256,
+                "destination": destination,
+                "data_classification": data_classification,
+                "risk": risk,
+                "decision": decision,
+                "reason_code": reason_code,
+                "matched_rule_id": matched_rule_id,
+                "approval_id": approval_id,
+                "audit_sequence": sequence,
+                "previous_hash": previous_hash,
+                "record_hash": record_hash,
+            }
+        )
+    }
+    return _build_source_event(
+        normalized_record,
+        tenant_id=tenant_id,
+        source_id=source_id,
+        source_type="agent",
+        event_class="agent_activity",
+        entities=entities,
+        extensions=extensions,
+        max_extension_string=2048,
+    )
+
+
 def _build_source_event(
     record: Mapping[str, Any],
     *,
@@ -304,6 +426,7 @@ def _build_source_event(
     event_class: str,
     entities: Mapping[str, Any],
     extensions: Mapping[str, Any],
+    max_extension_string: int = 512,
 ) -> EventEnvelope:
     observed_at = canonical_timestamp(record.get("observed_at"), "observed_at")
     source_event_id = _optional_source_event_id(record.get("source_event_id"))
@@ -313,7 +436,13 @@ def _build_source_event(
     if not isinstance(techniques, list):
         raise SourceAdapterError("technique_candidates must be an array")
     try:
-        validate_json_value(extensions, field="extensions", max_depth=4, max_items=64, max_string=512)
+        validate_json_value(
+            extensions,
+            field="extensions",
+            max_depth=4,
+            max_items=64,
+            max_string=max_extension_string,
+        )
     except Exception as exc:
         raise SourceAdapterError(str(exc)) from exc
     return build_event(
@@ -417,6 +546,77 @@ def _optional_nonnegative_int(value: Any, field_name: str) -> int | None:
     return value
 
 
+def _required_positive_int(value: Any, field_name: str) -> int:
+    result = _optional_nonnegative_int(value, field_name)
+    if result is None or result < 1:
+        raise SourceAdapterError(f"{field_name} must be positive")
+    return result
+
+
+def _unix_ms_timestamp(value: Any, field_name: str) -> str:
+    milliseconds = _optional_nonnegative_int(value, field_name)
+    if milliseconds is None:
+        raise SourceAdapterError(f"{field_name} is required")
+    try:
+        seconds, remainder = divmod(milliseconds, 1000)
+        observed = datetime.fromtimestamp(seconds, tz=timezone.utc) + timedelta(
+            milliseconds=remainder
+        )
+    except (OverflowError, OSError, ValueError) as exc:
+        raise SourceAdapterError(f"{field_name} is out of range") from exc
+    return observed.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _required_sha256(value: Any, field_name: str) -> str:
+    text = _optional_text(value, field_name, 64)
+    if len(text) != 64 or any(char not in "0123456789abcdef" for char in text):
+        raise SourceAdapterError(f"{field_name} must be lowercase SHA-256")
+    return text
+
+
+def _enum_text(value: Any, field_name: str, allowed: set[str]) -> str:
+    text = _optional_text(value, field_name, 64)
+    if text not in allowed:
+        raise SourceAdapterError(f"{field_name} is unsupported")
+    return text
+
+
+def _agent_identifier(value: Any, field_name: str) -> str:
+    if not isinstance(value, str):
+        raise SourceAdapterError(f"{field_name} is invalid")
+    encoded = value.encode("utf-8")
+    if (
+        not encoded
+        or len(encoded) > 128
+        or any(byte < 0x21 or byte == 0x7F for byte in encoded)
+    ):
+        raise SourceAdapterError(f"{field_name} is invalid")
+    return value
+
+
+def _optional_agent_identifier(value: Any, field_name: str) -> str:
+    if value is None or value == "":
+        return ""
+    return _agent_identifier(value, field_name)
+
+
+def _agent_text(value: Any, field_name: str, maximum: int) -> str:
+    if not isinstance(value, str):
+        raise SourceAdapterError(f"{field_name} is invalid")
+    encoded = value.encode("utf-8")
+    if not encoded or len(encoded) > maximum or b"\x00" in encoded:
+        raise SourceAdapterError(f"{field_name} is invalid")
+    return value
+
+
+def _entity_id(prefix: str, value: str) -> str:
+    candidate = f"{prefix}:{value}"
+    if _SAFE_ID_RE.fullmatch(candidate):
+        return candidate
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
+    return f"{prefix}:sha256:{digest}"
+
+
 def _optional_bool(value: Any, field_name: str) -> bool | None:
     if value is None:
         return None
@@ -438,6 +638,7 @@ def _compact(values: Mapping[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "SourceAdapterError",
+    "normalize_agent_event",
     "normalize_cloud_event",
     "normalize_edr_event",
     "normalize_idp_event",

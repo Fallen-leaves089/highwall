@@ -64,6 +64,85 @@ class QueryAndReplayTests(unittest.TestCase):
             EventFilter("tenant_demo", event_class="unsupported")
         with self.assertRaises(QueryError):
             EventFilter("tenant_demo", start_time="2026-12-09T05:00:00Z", end_time="2026-12-09T04:00:00Z")
+        with self.assertRaises(QueryError):
+            EventFilter("tenant_demo", compatibility_mode="permissive")
+        with self.assertRaises(QueryError):
+            EventFilter("tenant_demo", agent_decision="blocked")
+        with self.assertRaises(QueryError):
+            EventFilter("tenant_demo", agent_id="contains whitespace")
+
+    def test_sqlite_filters_mode_and_agent_decision_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "filtered.sqlite3"
+            with EventStore(database) as store:
+                store.put_many(
+                    [
+                        build_event(
+                            event_id="evt_mode_strict",
+                            tenant_id="tenant_demo",
+                            source_id="edge-main",
+                            source_type="highwall.edge",
+                            event_class="http_activity",
+                            observed_at="2026-12-09T04:45:00Z",
+                            extensions={
+                                "highwall": {
+                                    "compatibility_mode": "strict",
+                                }
+                            },
+                        ),
+                        build_event(
+                            event_id="evt_mode_compat",
+                            tenant_id="tenant_demo",
+                            source_id="edge-main",
+                            source_type="highwall.edge",
+                            event_class="http_activity",
+                            observed_at="2026-12-09T04:46:00Z",
+                            extensions={
+                                "highwall": {
+                                    "compatibility_mode": "business_compatible",
+                                }
+                            },
+                        ),
+                        build_event(
+                            event_id="evt_agent_deny",
+                            tenant_id="tenant_demo",
+                            source_id="agent-main",
+                            source_type="agent",
+                            event_class="agent_activity",
+                            observed_at="2026-12-09T04:47:00Z",
+                            extensions={
+                                "agent": {
+                                    "agent_id": "analysis-agent",
+                                    "tool_id": "http/send",
+                                    "decision": "deny",
+                                }
+                            },
+                        ),
+                    ]
+                )
+            with SQLiteEventQueryService(database) as query:
+                compatible = query.query_events(
+                    EventFilter(
+                        "tenant_demo",
+                        compatibility_mode="business_compatible",
+                    )
+                )
+                denied = query.query_events(
+                    EventFilter(
+                        "tenant_demo",
+                        agent_id="analysis-agent",
+                        tool_id="http/send",
+                        agent_decision="deny",
+                    )
+                )
+            self.assertEqual(
+                [event.event_id for event in compatible],
+                ["evt_mode_compat"],
+            )
+            self.assertEqual(
+                [event.event_id for event in denied],
+                ["evt_agent_deny"],
+            )
 
     def test_replay_dry_run_and_publish(self) -> None:
         bus = _FakeBus()

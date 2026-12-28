@@ -16,8 +16,10 @@ from typing import Any, Protocol
 from ..audit import AuditIntent
 from ..errors import DependencyFailure
 from ..models import (
+    AgentEventContext,
     ApprovalRecord,
     CaseRecord,
+    CompatibilityMode,
     Decision,
     EntityAlias,
     EntityRecord,
@@ -49,6 +51,10 @@ class LiveEventQuery:
     limit: int = 100
     deadline: float | None = None
     case_id: str = ""
+    compatibility_mode: str = ""
+    agent_id: str = ""
+    tool_id: str = ""
+    agent_decision: str = ""
 
 
 class LiveEventSource(Protocol):
@@ -254,6 +260,10 @@ class LiveWorkbenchRepository:
         event_class: str = "",
         event_type: str = "",
         entity_id: str = "",
+        compatibility_mode: str = "",
+        agent_id: str = "",
+        tool_id: str = "",
+        agent_decision: str = "",
         keyword: str = "",
         start_time: str = "",
         end_time: str = "",
@@ -270,6 +280,10 @@ class LiveWorkbenchRepository:
                     event_class=event_class,
                     event_type=event_type,
                     entity_id=entity_id,
+                    compatibility_mode=compatibility_mode,
+                    agent_id=agent_id,
+                    tool_id=tool_id,
+                    agent_decision=agent_decision,
                     keyword=keyword,
                     start_time=start_time,
                     end_time=end_time,
@@ -295,6 +309,23 @@ class LiveWorkbenchRepository:
             if event_type and event.event_type.value != event_type:
                 continue
             if entity_id and entity_id not in event.entity_ids:
+                continue
+            if (
+                compatibility_mode
+                and (
+                    event.compatibility_mode is None
+                    or event.compatibility_mode.value != compatibility_mode
+                )
+            ):
+                continue
+            if agent_id and (event.agent is None or event.agent.agent_id != agent_id):
+                continue
+            if tool_id and (event.agent is None or event.agent.tool_id != tool_id):
+                continue
+            if (
+                agent_decision
+                and (event.agent is None or event.agent.decision.value != agent_decision)
+            ):
                 continue
             if start_time and event.observed_at < start_time:
                 continue
@@ -536,6 +567,21 @@ def _to_timeline_event(raw: object) -> TimelineEvent:
     rule_ids = extensions.get("rule_ids", [])
     if not isinstance(rule_ids, list):
         rule_ids = []
+    highwall_extensions = extensions.get("highwall")
+    compatibility_mode = None
+    if isinstance(highwall_extensions, Mapping):
+        raw_mode = highwall_extensions.get("compatibility_mode")
+        try:
+            compatibility_mode = CompatibilityMode(str(raw_mode))
+        except ValueError:
+            compatibility_mode = None
+    agent_value = extensions.get("agent")
+    agent = None
+    if isinstance(agent_value, Mapping):
+        try:
+            agent = AgentEventContext.model_validate(agent_value)
+        except ValueError:
+            agent = None
     return TimelineEvent(
         timeline_id=f"tl_{event_id}",
         case_id=str(extensions.get("case_id") or extensions.get("workbench_case_id") or ""),
@@ -548,6 +594,8 @@ def _to_timeline_event(raw: object) -> TimelineEvent:
         description=str(description)[:4000],
         source_id=str(_value(raw, "source_id")),
         source_type=str(_value(raw, "source_type", "highwall.workbench")),
+        compatibility_mode=compatibility_mode,
+        agent=agent,
         rule_ids=[str(item) for item in rule_ids],
         entity_ids=entity_ids,
         decision=_decision(extensions.get("decision")),
@@ -614,6 +662,7 @@ def _entity_ids(value: object) -> list[str]:
 def _event_type(event_class: str) -> TimelineEventType:
     prefixes = (
         ("detection", TimelineEventType.detection),
+        ("agent", TimelineEventType.agent),
         ("authentication", TimelineEventType.identity),
         ("identity", TimelineEventType.identity),
         ("session", TimelineEventType.access),
@@ -670,8 +719,29 @@ def _direction(value: object) -> str:
 
 
 def _event_matches_keyword(event: TimelineEvent, needle: str) -> bool:
+    agent_values = (
+        " ".join(
+            str(value)
+            for value in event.agent.model_dump(mode="json").values()
+        )
+        if event.agent is not None
+        else ""
+    )
     haystack = " ".join(
-        [event.title, event.description, event.event_id, event.source_id, " ".join(event.rule_ids), " ".join(event.entity_ids)]
+        [
+            event.title,
+            event.description,
+            event.event_id,
+            event.source_id,
+            " ".join(event.rule_ids),
+            " ".join(event.entity_ids),
+            (
+                event.compatibility_mode.value
+                if event.compatibility_mode is not None
+                else ""
+            ),
+            agent_values,
+        ]
     ).lower()
     return needle in haystack
 

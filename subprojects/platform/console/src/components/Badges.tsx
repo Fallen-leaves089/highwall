@@ -1,9 +1,11 @@
-import { AlertOctagon, AlertTriangle, Ban, CheckCircle2, CircleDot, Clock, Info, ShieldAlert } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, Ban, CheckCircle2, CircleDot, Clock, Info, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useTranslation } from '../i18n/useTranslation';
 import type { TranslationKey } from '../i18n/translations';
 import type {
+  AgentDecision,
   ApprovalStatus,
   CaseStatus,
+  CompatibilityMode,
   Decision,
   HealthStatus,
   RiskLevel,
@@ -140,6 +142,40 @@ export function HealthBadge({ status }: { status: HealthStatus }) {
     <span className={`badge badge--${tone}`} data-testid={`health-${status}`}>
       <Icon size={12} aria-hidden="true" />
       {t(`badge.health.${status}`)}
+    </span>
+  );
+}
+
+/**
+ * The compatibility mode an event was recorded under.
+ *
+ * `strict` is the normal mode. `business_compatible` is the loud one: the
+ * source kept a legacy behaviour and the operator has to see it.
+ */
+export function CompatibilityModeBadge({ mode }: { mode: CompatibilityMode }) {
+  const { t } = useTranslation();
+  const tone: BadgeTone = mode === 'strict' ? 'positive' : 'critical';
+  return (
+    <span className={`badge badge--${tone}`} data-testid={`compatibility-${mode}`}>
+      {mode === 'business_compatible' ? <AlertTriangle size={12} aria-hidden="true" /> : <ShieldCheck size={12} aria-hidden="true" />}
+      {t(`badge.compatibility.${mode}`)}
+    </span>
+  );
+}
+
+/**
+ * The verdict of the Agent Gateway for one agent action.
+ *
+ * This is not the decision of the event itself: the event decision says what
+ * the platform observed, the agent decision says what the gateway allowed.
+ */
+export function AgentDecisionBadge({ decision }: { decision: AgentDecision }) {
+  const { t } = useTranslation();
+  const tone: BadgeTone =
+    decision === 'allow' ? 'positive' : decision === 'deny' ? 'critical' : 'high';
+  return (
+    <span className={`badge badge--${tone}`} data-testid={`agent-decision-${decision}`}>
+      {t(`badge.agent.${decision}`)}
     </span>
   );
 }

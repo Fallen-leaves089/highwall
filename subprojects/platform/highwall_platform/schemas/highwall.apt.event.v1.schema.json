@@ -48,6 +48,7 @@
     "event_class": {
       "type": "string",
       "enum": [
+        "agent_activity",
         "api_activity",
         "authentication",
         "authentication_observation",

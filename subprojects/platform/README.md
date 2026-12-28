@@ -344,9 +344,11 @@ python -m highwall_platform normalize-source `
   --source-id idp-main
 ```
 
-The source types `idp|edr|network|cloud` may be used. Source records reject unknown fields and
-accept only the documented canonical keys; vendor connectors must map their
-responses into this bounded shape before submitting them.
+The source types `agent|idp|edr|network|cloud` may be used. `agent` accepts only
+`highwall.agent-decision-audit.v1` records and projects their policy decision, hashes,
+identities and audit-chain fields under `extensions.agent`; raw resources are never copied.
+Source records reject unknown fields and accept only the documented canonical keys; vendor
+connectors must map their responses into this bounded shape before submitting them.
 
 将持续写入的 canonical JSONL 源接入事件库：
 

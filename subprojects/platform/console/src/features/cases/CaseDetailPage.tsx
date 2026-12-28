@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Crosshair, Fingerprint, Info, Pencil, ShieldQuestion } from 'lucide-react';
 import { fetchCase, fetchTimeline, updateCase } from '../../api/workbench';
 import { ApiError } from '../../api/client';
-import { CaseStatusBadge, DecisionBadge, SeverityBadge } from '../../components/Badges';
+import { CaseStatusBadge, AgentDecisionBadge, CompatibilityModeBadge, DecisionBadge, SeverityBadge } from '../../components/Badges';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EntityChip } from '../../components/EntityChip';
 import { EmptyState, ErrorState, LoadingState } from '../../components/StateBlocks';
@@ -15,6 +15,7 @@ import type { CaseStatus, CaseUpdateBody, TimelineEventType } from '../../api/ty
 
 const STATUS_OPTIONS: CaseStatus[] = ['open', 'triage', 'contained', 'closed', 'false_positive'];
 const EVENT_TYPES: TimelineEventType[] = [
+  'agent',
   'detection',
   'identity',
   'network',
@@ -29,6 +30,7 @@ const SOURCE_TYPES = [
   'sim.idp',
   'sim.edr',
   'sim.netflow',
+  'agent',
 ];
 
 export function CaseDetailPage() {
@@ -350,6 +352,10 @@ export function CaseDetailPage() {
                         <span className="chip">{event.source_id}</span>
                         <DecisionBadge decision={event.decision} />
                         <span className="chip">{event.event_type}</span>
+                        {event.compatibility_mode ? (
+                          <CompatibilityModeBadge mode={event.compatibility_mode} />
+                        ) : null}
+                        {event.agent ? <AgentDecisionBadge decision={event.agent.decision} /> : null}
                         {event.rule_ids.map((rule) => (
                           <span key={rule} className="chip chip--rule">
                             {rule}
@@ -415,6 +421,8 @@ export function CaseDetailPage() {
                       <th scope="col">{t('common.eventId')}</th>
                       <th scope="col">{t('case.source')}</th>
                       <th scope="col">{t('common.rule')}</th>
+                      <th scope="col">{t('case.compatibilityMode')}</th>
+                      <th scope="col">{t('case.agentDecision')}</th>
                       <th scope="col">{t('common.observed')}</th>
                       <th scope="col">{t('common.integrity')}</th>
                     </tr>
@@ -425,6 +433,20 @@ export function CaseDetailPage() {
                         <td className="mono">{event.event_id}</td>
                         <td>{event.source_id}</td>
                         <td className="mono">{event.rule_ids.join(', ') || '—'}</td>
+                        <td>
+                          {event.compatibility_mode ? (
+                            <CompatibilityModeBadge mode={event.compatibility_mode} />
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                        <td>
+                          {event.agent ? (
+                            <AgentDecisionBadge decision={event.agent.decision} />
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
                         <td>{formatTimestamp(event.observed_at)}</td>
                         <td className="mono" title={event.evidence_digest}>
                           {event.evidence_digest.slice(0, 18)}…

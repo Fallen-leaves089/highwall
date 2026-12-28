@@ -311,6 +311,10 @@ class FixtureWorkbenchRepository:
         event_class: str = "",
         event_type: str = "",
         entity_id: str = "",
+        compatibility_mode: str = "",
+        agent_id: str = "",
+        tool_id: str = "",
+        agent_decision: str = "",
         keyword: str = "",
         start_time: str = "",
         end_time: str = "",
@@ -334,6 +338,20 @@ class FixtureWorkbenchRepository:
                 continue
             if entity_id and entity_id not in event.entity_ids:
                 continue
+            if compatibility_mode and (
+                event.compatibility_mode is None
+                or event.compatibility_mode.value != compatibility_mode
+            ):
+                continue
+            if agent_id and (event.agent is None or event.agent.agent_id != agent_id):
+                continue
+            if tool_id and (event.agent is None or event.agent.tool_id != tool_id):
+                continue
+            if agent_decision and (
+                event.agent is None
+                or event.agent.decision.value != agent_decision
+            ):
+                continue
             if start_time and event.observed_at < start_time:
                 continue
             if end_time and event.observed_at > end_time:
@@ -346,6 +364,14 @@ class FixtureWorkbenchRepository:
 
     @staticmethod
     def _event_matches_keyword(event: TimelineEvent, needle: str) -> bool:
+        agent_values = (
+            " ".join(
+                str(value)
+                for value in event.agent.model_dump(mode="json").values()
+            )
+            if event.agent is not None
+            else ""
+        )
         haystack = " ".join(
             [
                 event.title,
@@ -354,6 +380,12 @@ class FixtureWorkbenchRepository:
                 event.source_id,
                 " ".join(event.rule_ids),
                 " ".join(event.entity_ids),
+                (
+                    event.compatibility_mode.value
+                    if event.compatibility_mode is not None
+                    else ""
+                ),
+                agent_values,
             ]
         ).lower()
         return needle in haystack

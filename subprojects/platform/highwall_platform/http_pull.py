@@ -29,6 +29,7 @@ from .event import EventEnvelope
 from .jsonutil import JsonValidationError, loads_strict
 from .source_adapters import (
     SourceAdapterError,
+    normalize_agent_event,
     normalize_cloud_event,
     normalize_edr_event,
     normalize_idp_event,
@@ -207,6 +208,7 @@ class HttpJsonTransport:
 
 class HttpJsonPullConnector:
     _ADAPTERS = {
+        "agent": normalize_agent_event,
         "idp": normalize_idp_event,
         "edr": normalize_edr_event,
         "network": normalize_network_event,
@@ -234,7 +236,10 @@ class HttpJsonPullConnector:
         clock: Clock | None = None,
     ) -> None:
         if source_type not in self._ADAPTERS:
-            raise HttpPullError("source_type must be idp, edr, network or cloud", code="source_type_invalid")
+            raise HttpPullError(
+                "source_type must be agent, idp, edr, network or cloud",
+                code="source_type_invalid",
+            )
         if not tenant_id or len(tenant_id) > 128 or not source_id or len(source_id) > 128:
             raise HttpPullError("tenant_id and source_id are required and bounded", code="identity_invalid")
         if not 1 <= max_pages_per_run <= 100:

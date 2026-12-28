@@ -326,3 +326,54 @@ export function approvalPolicyFixture(overrides: Partial<ApprovalPolicy> = {}): 
     ...overrides,
   };
 }
+
+/**
+ * An Agent Gateway decision event.
+ *
+ * The Agent audit carries no case id yet, so the event belongs to the hunt
+ * and not to a case timeline.
+ */
+export const agentEventFixture = {
+  timeline_id: 'tl-00002',
+  case_id: '',
+  event_id: 'evt-00020002',
+  tenant_id: 'tenant-demo',
+  observed_at: '2026-12-09T05:10:00.000Z',
+  event_type: 'agent',
+  event_class: 'agent_activity',
+  title: 'Agent gateway allowed a tool call',
+  description: 'The gateway allowed the agent action under the strict policy.',
+  source_id: 'agent-gateway',
+  source_type: 'highwall.agent',
+  compatibility_mode: 'strict',
+  agent: {
+    action_id: 'act-gw-0001',
+    policy_id: 'pol-gw-0001',
+    policy_sha256: 'a'.repeat(64),
+    agent_id: 'analysis-agent',
+    agent_version: '1.0.0',
+    session_id: 'sess-gw-0001',
+    principal_id: 'svc-analyst',
+    tool_id: 'browser-tool',
+    operation: 'read_report',
+    resource_sha256: 'b'.repeat(64),
+    destination: 'https://console.example.test/reports/2026-12-09',
+    data_classification: 'internal',
+    risk: 'medium',
+    decision: 'allow',
+    reason_code: 'policy_match',
+    matched_rule_id: 'rule-gw-0001',
+    approval_id: '',
+    audit_sequence: 7,
+    previous_hash: 'c'.repeat(64),
+    record_hash: 'd'.repeat(64),
+  },
+  rule_ids: [],
+  entity_ids: [],
+  decision: 'observed',
+  severity: 'informational',
+  evidence_digest: 'sha256:agent',
+  redaction_note: 'Redacted before storage.',
+  technique_candidates: [],
+  normalized: {},
+};

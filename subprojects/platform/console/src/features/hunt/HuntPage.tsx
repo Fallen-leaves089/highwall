@@ -11,8 +11,14 @@ import {
   saveQuery,
   submitReplay,
 } from '../../api/workbench';
-import type { QueryRequestBody, TimelineEvent, TimelineEventType } from '../../api/types';
-import { DecisionBadge, SeverityBadge } from '../../components/Badges';
+import type {
+  AgentDecision,
+  CompatibilityMode,
+  QueryRequestBody,
+  TimelineEvent,
+  TimelineEventType,
+} from '../../api/types';
+import { AgentDecisionBadge, CompatibilityModeBadge, DecisionBadge, SeverityBadge } from '../../components/Badges';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Drawer } from '../../components/Drawer';
 import { EntityChip } from '../../components/EntityChip';
@@ -37,9 +43,11 @@ const EVENT_CLASSES = [
   'network_activity',
   'user_inventory',
   'security_control',
+  'agent_activity',
 ];
 const EVENT_TYPES: ('' | TimelineEventType)[] = [
   '',
+  'agent',
   'detection',
   'identity',
   'network',
@@ -48,13 +56,43 @@ const EVENT_TYPES: ('' | TimelineEventType)[] = [
   'access',
   'policy',
 ];
+const COMPATIBILITY_MODES: ('' | CompatibilityMode)[] = ['', 'strict', 'business_compatible'];
+const AGENT_DECISIONS: ('' | AgentDecision)[] = ['', 'allow', 'deny', 'require_approval'];
 
-const DEFAULT_FORM = {
+/**
+ * The filters of the hunt form.
+ *
+ * The compatibility mode, the agent, the tool and the agent decision are
+ * conditions of the query, not a session setting. An empty compatibility mode
+ * or agent decision means "no filter".
+ */
+type HuntForm = {
+  tenant_id: string;
+  source_id: string;
+  event_class: string;
+  event_type: string;
+  entity_id: string;
+  compatibility_mode: '' | CompatibilityMode;
+  agent_id: string;
+  tool_id: string;
+  agent_decision: '' | AgentDecision;
+  keyword: string;
+  start_time: string;
+  end_time: string;
+  limit: number;
+  confirm_wide_window: boolean;
+};
+
+const DEFAULT_FORM: HuntForm = {
   tenant_id: '',
   source_id: '',
   event_class: '',
   event_type: '',
   entity_id: '',
+  compatibility_mode: '',
+  agent_id: '',
+  tool_id: '',
+  agent_decision: '',
   keyword: '',
   start_time: '',
   end_time: '',
@@ -89,6 +127,26 @@ function fromLocalInput(value: string): string {
     return '';
   }
   return parsed.toISOString();
+}
+
+/**
+ * The identifier contract of the Agent Gateway.
+ *
+ * The API rejects an agent or tool identifier that carries a space or a
+ * control character, so the console refuses it before the request leaves the
+ * browser.
+ */
+function isGatewayIdentifier(value: string): boolean {
+  if (!value) {
+    return true;
+  }
+  if (value.length > 128) {
+    return false;
+  }
+  return [...value].every((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code >= 0x21 && code <= 0x7e;
+  });
 }
 
 export function HuntPage() {
@@ -240,6 +298,10 @@ export function HuntPage() {
       setFormError(t('hunt.errWideConfirm'));
       return;
     }
+    if (!isGatewayIdentifier(form.agent_id) || !isGatewayIdentifier(form.tool_id)) {
+      setFormError(t('hunt.errAgentIdentifier'));
+      return;
+    }
 
     const body: QueryRequestBody = {
       tenant_id: effectiveTenant,
@@ -247,6 +309,10 @@ export function HuntPage() {
       event_class: form.event_class,
       event_type: form.event_type,
       entity_id: form.entity_id,
+      compatibility_mode: form.compatibility_mode || null,
+      agent_id: form.agent_id,
+      tool_id: form.tool_id,
+      agent_decision: form.agent_decision || null,
       keyword: form.keyword,
       start_time: fromLocalInput(form.start_time),
       end_time: fromLocalInput(form.end_time),
@@ -257,7 +323,7 @@ export function HuntPage() {
     queryMutation.mutate(body);
     const next = new URLSearchParams();
     Object.entries(body).forEach(([key, value]) => {
-      if (value !== '' && value !== false && value !== undefined) {
+      if (value !== '' && value !== false && value !== undefined && value !== null) {
         next.set(key, String(value));
       }
     });
@@ -361,6 +427,58 @@ export function HuntPage() {
               placeholder={t('hunt.entityIdPlaceholder')}
               onChange={(event) => updateForm('entity_id', event.target.value)}
             />
+          </label>
+          <div className="form-field">
+            <label htmlFor="hunt-compatibility-mode">{t('hunt.compatibilityMode')}</label>
+            <select
+              id="hunt-compatibility-mode"
+              value={form.compatibility_mode}
+              onChange={(event) => updateForm('compatibility_mode', event.target.value)}
+              aria-describedby="hunt-compatibility-mode-hint"
+            >
+              {COMPATIBILITY_MODES.map((item) => (
+                <option key={item || 'all'} value={item}>
+                  {item || t('hunt.allCompatibilityModes')}
+                </option>
+              ))}
+            </select>
+            <span id="hunt-compatibility-mode-hint" className="field-hint">
+              {t('hunt.compatibilityModeHint')}
+            </span>
+          </div>
+          <label htmlFor="hunt-agent-id">
+            {t('hunt.agentId')}
+            <input
+              id="hunt-agent-id"
+              type="text"
+              value={form.agent_id}
+              placeholder={t('hunt.agentIdPlaceholder')}
+              onChange={(event) => updateForm('agent_id', event.target.value)}
+            />
+          </label>
+          <label htmlFor="hunt-tool-id">
+            {t('hunt.toolId')}
+            <input
+              id="hunt-tool-id"
+              type="text"
+              value={form.tool_id}
+              placeholder={t('hunt.toolIdPlaceholder')}
+              onChange={(event) => updateForm('tool_id', event.target.value)}
+            />
+          </label>
+          <label htmlFor="hunt-agent-decision">
+            {t('hunt.agentDecision')}
+            <select
+              id="hunt-agent-decision"
+              value={form.agent_decision}
+              onChange={(event) => updateForm('agent_decision', event.target.value)}
+            >
+              {AGENT_DECISIONS.map((item) => (
+                <option key={item || 'all'} value={item}>
+                  {item || t('hunt.allAgentDecisions')}
+                </option>
+              ))}
+            </select>
           </label>
           <label htmlFor="hunt-keyword">
             {t('hunt.keyword')}
@@ -574,6 +692,8 @@ export function HuntPage() {
                   <th scope="col">{t('hunt.source')}</th>
                   <th scope="col">{t('case.entities')}</th>
                   <th scope="col">{t('hunt.decision')}</th>
+                  <th scope="col">{t('hunt.compatibilityMode')}</th>
+                  <th scope="col">{t('hunt.agentDecision')}</th>
                   <th scope="col">{t('common.eventId')}</th>
                 </tr>
               </thead>
@@ -599,6 +719,20 @@ export function HuntPage() {
                     </td>
                     <td>
                       <DecisionBadge decision={event.decision} />
+                    </td>
+                    <td>
+                      {event.compatibility_mode ? (
+                        <CompatibilityModeBadge mode={event.compatibility_mode} />
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td>
+                      {event.agent ? (
+                        <AgentDecisionBadge decision={event.agent.decision} />
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
                     </td>
                     <td>
                       <button
@@ -703,6 +837,26 @@ export function HuntPage() {
                   </dd>
                 </div>
                 <div>
+                  <dt>{t('hunt.compatibilityMode')}</dt>
+                  <dd>
+                    {selectedEvent.compatibility_mode ? (
+                      <CompatibilityModeBadge mode={selectedEvent.compatibility_mode} />
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('hunt.agentDecision')}</dt>
+                  <dd>
+                    {selectedEvent.agent ? (
+                      <AgentDecisionBadge decision={selectedEvent.agent.decision} />
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </dd>
+                </div>
+                <div>
                   <dt>{t('common.severity')}</dt>
                   <dd>
                     <SeverityBadge severity={selectedEvent.severity} />
@@ -715,6 +869,90 @@ export function HuntPage() {
               </dl>
               <p className="prose">{selectedEvent.description}</p>
             </section>
+
+            {selectedEvent.agent ? (
+              <section className="detail-block agent-evidence" data-testid="agent-evidence">
+                <h3 className="detail-block__title">{t('hunt.agentEvidence')}</h3>
+                <dl className="detail-grid">
+                  <div>
+                    <dt>{t('hunt.agentActionId')}</dt>
+                    <dd className="mono">{selectedEvent.agent.action_id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentPolicyId')}</dt>
+                    <dd className="mono">{selectedEvent.agent.policy_id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentPolicyHash')}</dt>
+                    <dd className="mono">{selectedEvent.agent.policy_sha256}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentId')}</dt>
+                    <dd className="mono">{selectedEvent.agent.agent_id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentVersion')}</dt>
+                    <dd className="mono">{selectedEvent.agent.agent_version}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentSessionId')}</dt>
+                    <dd className="mono">{selectedEvent.agent.session_id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentPrincipal')}</dt>
+                    <dd className="mono">{selectedEvent.agent.principal_id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentTool')}</dt>
+                    <dd className="mono">{selectedEvent.agent.tool_id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentOperation')}</dt>
+                    <dd className="mono">{selectedEvent.agent.operation}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentResourceHash')}</dt>
+                    <dd className="mono">{selectedEvent.agent.resource_sha256}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentDestination')}</dt>
+                    <dd className="mono">{selectedEvent.agent.destination}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentDataClass')}</dt>
+                    <dd className="mono">{selectedEvent.agent.data_classification}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentRisk')}</dt>
+                    <dd className="mono">{selectedEvent.agent.risk}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentReason')}</dt>
+                    <dd className="mono">{selectedEvent.agent.reason_code}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentRule')}</dt>
+                    <dd className="mono">{selectedEvent.agent.matched_rule_id || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentApproval')}</dt>
+                    <dd className="mono">{selectedEvent.agent.approval_id || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentAuditSequence')}</dt>
+                    <dd className="mono">{selectedEvent.agent.audit_sequence}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentPreviousHash')}</dt>
+                    <dd className="mono">{selectedEvent.agent.previous_hash}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('hunt.agentRecordHash')}</dt>
+                    <dd className="mono">{selectedEvent.agent.record_hash}</dd>
+                  </div>
+                </dl>
+              </section>
+            ) : null}
 
             <section className="detail-block">
               <h3 className="detail-block__title">{t('hunt.evidenceSummary')}</h3>

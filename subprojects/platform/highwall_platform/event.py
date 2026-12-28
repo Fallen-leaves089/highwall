@@ -15,6 +15,7 @@ SCHEMA_VERSION = "highwall.apt.event.v1"
 
 EVENT_CLASSES = frozenset(
     {
+        "agent_activity",
         "api_activity",
         "authentication",
         "authentication_observation",

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell } from '../src/components/AppShell';
 import { CasesPage } from '../src/features/cases/CasesPage';
+import { HuntPage } from '../src/features/hunt/HuntPage';
 import { envelope, installFetchMock, renderWithProviders, sessionPayload } from './helpers';
 
 const mock = {
@@ -88,5 +89,30 @@ describe('Language switching', () => {
     await waitFor(() => {
       expect(document.documentElement.lang).toBe('zh-CN');
     });
+  });
+
+  it('translates the agent conditions of the hunt form', async () => {
+    installFetchMock({
+      ...mock,
+      'GET /api/v1/queries': { body: envelope([], { total: 0 }) },
+    });
+    renderWithProviders(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="/hunt" element={<HuntPage />} />
+        </Route>
+      </Routes>,
+      '/hunt',
+    );
+
+    await screen.findByTestId('language-switcher');
+    await userEvent.selectOptions(screen.getByTestId('language-switcher'), 'zh-CN');
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('兼容模式')).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText('Agent ID')).toBeInTheDocument();
+    expect(screen.getByLabelText('工具 ID')).toBeInTheDocument();
+    expect(screen.getByLabelText('Agent 决策')).toBeInTheDocument();
   });
 });

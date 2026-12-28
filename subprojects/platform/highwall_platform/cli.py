@@ -54,6 +54,7 @@ from .shipper import (
 )
 from .source_adapters import (
     SourceAdapterError,
+    normalize_agent_event,
     normalize_cloud_event,
     normalize_edr_event,
     normalize_idp_event,
@@ -181,7 +182,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="normalize canonical IdP/EDR/network/cloud JSONL records",
     )
     _add_identity_arguments(normalize_source, include_asset=False)
-    normalize_source.add_argument("--source-type", choices=("idp", "edr", "network", "cloud"), required=True)
+    normalize_source.add_argument(
+        "--source-type",
+        choices=("agent", "idp", "edr", "network", "cloud"),
+        required=True,
+    )
     normalize_source.add_argument("--input", required=True)
     normalize_source.add_argument("--output")
     normalize_source.add_argument("--database")
@@ -241,7 +246,11 @@ def _build_parser() -> argparse.ArgumentParser:
     campaigns.add_argument("--json", action="store_true")
 
     connect = subparsers.add_parser("connect-source", help="ingest a canonical source JSONL file")
-    connect.add_argument("--source-type", choices=("idp", "edr", "network", "cloud"), required=True)
+    connect.add_argument(
+        "--source-type",
+        choices=("agent", "idp", "edr", "network", "cloud"),
+        required=True,
+    )
     connect.add_argument("--input", required=True)
     connect.add_argument("--tenant-id", required=True)
     connect.add_argument("--source-id", required=True)
@@ -264,7 +273,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--state-database",
         default=".runtime-platform/canonical-source-state.sqlite3",
     )
-    source_status.add_argument("--source-type", choices=("idp", "edr", "network", "cloud"))
+    source_status.add_argument(
+        "--source-type", choices=("agent", "idp", "edr", "network", "cloud")
+    )
     source_status.add_argument("--tenant-id")
     source_status.add_argument("--source-id")
     source_status.add_argument("--stale-after", type=int, default=300)
@@ -295,7 +306,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     pull_http.add_argument("--endpoint", required=True)
     pull_http.add_argument("--allowed-host", action="append", required=True)
-    pull_http.add_argument("--source-type", choices=("idp", "edr", "network", "cloud"), required=True)
+    pull_http.add_argument(
+        "--source-type",
+        choices=("agent", "idp", "edr", "network", "cloud"),
+        required=True,
+    )
     pull_http.add_argument("--tenant-id", required=True)
     pull_http.add_argument("--source-id", required=True)
     pull_http.add_argument("--credential-env", default="")
@@ -488,6 +503,7 @@ def _normalize_source(args: argparse.Namespace) -> int:
         if Path(args.output).expanduser().resolve() == Path(args.database).expanduser().resolve():
             raise ValueError("--output and --database must be different paths")
     adapter = {
+        "agent": normalize_agent_event,
         "idp": normalize_idp_event,
         "edr": normalize_edr_event,
         "network": normalize_network_event,

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { CaseDetailPage } from '../src/features/cases/CaseDetailPage';
 import {
+  agentEventFixture,
   caseFixture,
   entityFixture,
   envelope,
@@ -103,5 +104,39 @@ describe('CaseDetailPage', () => {
 
     expect(await screen.findByTestId('error-state')).toBeInTheDocument();
     expect(screen.getByText('The requested case does not exist.')).toBeInTheDocument();
+  });
+
+  it('shows the compatibility mode and the agent decision when the event carries them', async () => {
+    installFetchMock({
+      'GET /api/v1/session': { body: envelope(sessionPayload) },
+      'GET /api/v1/cases/case-2026-0001': { body: envelope(caseFixture) },
+      'GET /api/v1/cases/case-2026-0001/timeline': {
+        body: envelope([agentEventFixture], { page: 1, page_size: 25, total: 1 }),
+      },
+    });
+    renderCaseDetail();
+
+    const timeline = await screen.findByTestId('timeline');
+    expect(within(timeline).getByTestId('compatibility-strict')).toHaveTextContent('Strict');
+    expect(within(timeline).getByTestId('agent-decision-allow')).toHaveTextContent('Agent allow');
+
+    const evidence = await screen.findByTestId('evidence-table');
+    expect(within(evidence).getByTestId('compatibility-strict')).toBeInTheDocument();
+    expect(within(evidence).getByTestId('agent-decision-allow')).toBeInTheDocument();
+  });
+
+  it('leaves the compatibility and agent columns empty for an event without them', async () => {
+    installFetchMock({
+      'GET /api/v1/session': { body: envelope(sessionPayload) },
+      'GET /api/v1/cases/case-2026-0001': { body: envelope(caseFixture) },
+      'GET /api/v1/cases/case-2026-0001/timeline': {
+        body: envelope(timelineFixture, { page: 1, page_size: 25, total: 1 }),
+      },
+    });
+    renderCaseDetail();
+
+    const evidence = await screen.findByTestId('evidence-table');
+    expect(within(evidence).queryByTestId('compatibility-strict')).not.toBeInTheDocument();
+    expect(within(evidence).queryByTestId('agent-decision-allow')).not.toBeInTheDocument();
   });
 });

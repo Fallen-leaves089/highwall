@@ -16,6 +16,20 @@ from .redaction import redact_mapping
 
 MAX_TITLE_LENGTH = 200
 MAX_SUMMARY_LENGTH = 4000
+_AGENT_CONTEXT_IDENTIFIER_FIELDS = (
+    "action_id",
+    "policy_id",
+    "agent_id",
+    "agent_version",
+    "session_id",
+    "principal_id",
+    "tool_id",
+    "operation",
+    "data_classification",
+    "reason_code",
+    "matched_rule_id",
+    "approval_id",
+)
 
 
 def utc_now() -> str:
@@ -67,6 +81,7 @@ class CampaignStatus(str, Enum):
 
 
 class TimelineEventType(str, Enum):
+    agent = "agent"
     detection = "detection"
     identity = "identity"
     network = "network"
@@ -74,6 +89,24 @@ class TimelineEventType(str, Enum):
     response = "response"
     access = "access"
     policy = "policy"
+
+
+class CompatibilityMode(str, Enum):
+    strict = "strict"
+    business_compatible = "business_compatible"
+
+
+class AgentDecision(str, Enum):
+    allow = "allow"
+    deny = "deny"
+    require_approval = "require_approval"
+
+
+class AgentRisk(str, Enum):
+    low = "low"
+    medium = "medium"
+    high = "high"
+    critical = "critical"
 
 
 class Decision(str, Enum):
@@ -143,6 +176,40 @@ class CaseRecord(BaseModel):
         return canonical_timestamp(value)
 
 
+class AgentEventContext(BaseModel):
+    """Trusted, typed projection of an Agent Gateway decision event."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    action_id: str = Field(min_length=1, max_length=128)
+    policy_id: str = Field(min_length=1, max_length=128)
+    policy_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    agent_id: str = Field(min_length=1, max_length=128)
+    agent_version: str = Field(min_length=1, max_length=128)
+    session_id: str = Field(min_length=1, max_length=128)
+    principal_id: str = Field(min_length=1, max_length=128)
+    tool_id: str = Field(min_length=1, max_length=128)
+    operation: str = Field(min_length=1, max_length=128)
+    resource_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    destination: str = Field(min_length=1, max_length=2048)
+    data_classification: str = Field(min_length=1, max_length=128)
+    risk: AgentRisk
+    decision: AgentDecision
+    reason_code: str = Field(min_length=1, max_length=128)
+    matched_rule_id: str = Field(default="", max_length=128)
+    approval_id: str = Field(default="", max_length=128)
+    audit_sequence: int = Field(ge=1)
+    previous_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    record_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator(*_AGENT_CONTEXT_IDENTIFIER_FIELDS)
+    @classmethod
+    def _gateway_identifiers(cls, value: str) -> str:
+        if value and not _valid_gateway_identifier(value):
+            raise ValueError("must use the Agent Gateway identifier contract")
+        return value
+
+
 class TimelineEvent(BaseModel):
     """A normalized, redacted event attached to a case timeline."""
 
@@ -159,6 +226,8 @@ class TimelineEvent(BaseModel):
     description: str = Field(default="", max_length=MAX_SUMMARY_LENGTH)
     source_id: str
     source_type: str = "highwall.workbench"
+    compatibility_mode: CompatibilityMode | None = None
+    agent: AgentEventContext | None = None
     rule_ids: list[str] = Field(default_factory=list)
     entity_ids: list[str] = Field(default_factory=list)
     decision: Decision = Decision.observed
@@ -332,11 +401,22 @@ class QueryRequest(BaseModel):
     event_class: str = Field(default="", max_length=64)
     event_type: str = Field(default="", max_length=64)
     entity_id: str = Field(default="", max_length=128)
+    compatibility_mode: CompatibilityMode | None = None
+    agent_id: str = Field(default="", max_length=128)
+    tool_id: str = Field(default="", max_length=128)
+    agent_decision: AgentDecision | None = None
     keyword: str = Field(default="", max_length=256)
     start_time: str = Field(default="", max_length=64)
     end_time: str = Field(default="", max_length=64)
     limit: int = Field(default=100, ge=1, le=1000)
     confirm_wide_window: bool = False
+
+    @field_validator("agent_id", "tool_id")
+    @classmethod
+    def _agent_filter_identifiers(cls, value: str) -> str:
+        if value and not _valid_gateway_identifier(value):
+            raise ValueError("must use the Agent Gateway identifier contract")
+        return value
 
 
 class ReplayRequest(QueryRequest):
@@ -432,3 +512,10 @@ def redact_record(record: BaseModel) -> BaseModel:
 
     payload = redact_mapping(record.model_dump(mode="json"))
     return type(record).model_validate(payload)
+
+
+def _valid_gateway_identifier(value: str) -> bool:
+    encoded = value.encode("utf-8")
+    return bool(encoded) and len(encoded) <= 128 and all(
+        byte >= 0x21 and byte != 0x7F for byte in encoded
+    )

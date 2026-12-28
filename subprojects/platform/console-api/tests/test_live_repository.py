@@ -8,7 +8,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from highwall_console_api.errors import DependencyFailure
-from highwall_console_api.repositories.live import LiveEventQuery, LiveWorkbenchRepository
+from highwall_console_api.repositories.live import (
+    LiveEventQuery,
+    LiveWorkbenchRepository,
+    _to_timeline_event,
+)
+from highwall_console_api.repositories.live_adapters import PlatformEventSource
 
 
 @dataclass
@@ -98,6 +103,69 @@ class FakeEventSource:
         return {"status": "ok"}
 
 
+class StaticEventSource:
+    def __init__(self, events: list[object]) -> None:
+        self.events = events
+        self.queries: list[LiveEventQuery] = []
+
+    def query_events(self, query: LiveEventQuery) -> list[object]:
+        self.queries.append(query)
+        return list(self.events)
+
+    def health(self) -> dict[str, object]:
+        return {"status": "ok"}
+
+
+def _agent_context_payload(*, decision: str = "deny") -> dict[str, Any]:
+    return {
+        "action_id": "act_0123456789abcdef0123456789abcdef",
+        "policy_id": "agent-policy",
+        "policy_sha256": "a" * 64,
+        "agent_id": "analysis-agent",
+        "agent_version": "1.0.0",
+        "session_id": "session-1",
+        "principal_id": "alice@example.com",
+        "tool_id": "http/send",
+        "operation": "upload",
+        "resource_sha256": "b" * 64,
+        "destination": "https://safe.example/upload",
+        "data_classification": "confidential",
+        "risk": "high",
+        "decision": decision,
+        "reason_code": "rule_denied",
+        "matched_rule_id": "rules/http.send@prod",
+        "approval_id": "",
+        "audit_sequence": 7,
+        "previous_hash": "c" * 64,
+        "record_hash": "d" * 64,
+    }
+
+
+def _agent_event() -> RawEvent:
+    return RawEvent(
+        event_id="evt_agent-0001",
+        tenant_id="tenant-demo",
+        source_id="agent-gateway-main",
+        source_type="agent",
+        event_class="agent_activity",
+        observed_at="2026-12-09T00:35:00.000Z",
+        ingested_at="2026-12-09T00:35:01.000Z",
+        entities={
+            "agent": "agent:analysis-agent",
+            "user": "subject:alice@example.com",
+        },
+        technique_candidates=(),
+        integrity_digest="sha256:" + "e" * 64,
+        extensions={
+            "case_id": "case-agent-0001",
+            "title": "Agent tool call denied",
+            "description": "Policy denied the outbound upload.",
+            "highwall": {"compatibility_mode": "business_compatible"},
+            "agent": _agent_context_payload(),
+        },
+    )
+
+
 class FakeEntitySource:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
@@ -133,6 +201,18 @@ class BrokenSource:
 
     def health(self) -> dict[str, object]:
         raise RuntimeError("backend unavailable")
+
+
+class FilterSink:
+    def __init__(self) -> None:
+        self.queries: list[Any] = []
+
+    def query_events(self, query: Any) -> list[object]:
+        self.queries.append(query)
+        return []
+
+    def health(self) -> dict[str, object]:
+        return {"status": "ok"}
 
 
 class LiveRepositoryTests(unittest.TestCase):
@@ -183,6 +263,75 @@ class LiveRepositoryTests(unittest.TestCase):
         self.assertEqual(entity.aliases[0].alias_value, "web")
         self.assertEqual(neighbors[0].relation, "connected_to")
         self.assertEqual(neighbors[0].direction, "outbound")
+
+    def test_query_projects_and_pushes_down_agent_evidence(self) -> None:
+        events = StaticEventSource([_agent_event()])
+        repository = LiveWorkbenchRepository(event_source=events)
+
+        result = repository.query_events(
+            tenant_id="tenant-demo",
+            compatibility_mode="business_compatible",
+            agent_id="analysis-agent",
+            tool_id="http/send",
+            agent_decision="deny",
+            keyword="safe.example",
+            limit=25,
+        )
+
+        self.assertEqual(len(result), 1)
+        event = result[0]
+        self.assertEqual(event.event_type.value, "agent")
+        self.assertIsNotNone(event.compatibility_mode)
+        self.assertEqual(
+            event.compatibility_mode.value,
+            "business_compatible",
+        )
+        self.assertIsNotNone(event.agent)
+        self.assertEqual(event.agent.tool_id, "http/send")
+        self.assertEqual(event.agent.decision.value, "deny")
+        self.assertEqual(event.agent.record_hash, "d" * 64)
+        query = events.queries[0]
+        self.assertEqual(query.compatibility_mode, "business_compatible")
+        self.assertEqual(query.agent_id, "analysis-agent")
+        self.assertEqual(query.tool_id, "http/send")
+        self.assertEqual(query.agent_decision, "deny")
+        self.assertEqual(query.keyword, "safe.example")
+        self.assertEqual(query.limit, 25)
+
+    def test_invalid_agent_or_mode_extensions_project_to_none(self) -> None:
+        raw = _agent_event()
+        raw.extensions["highwall"] = {"compatibility_mode": "permissive"}
+        raw.extensions["agent"] = {
+            **_agent_context_payload(),
+            "resource": "must never be projected",
+        }
+
+        event = _to_timeline_event(raw)
+
+        self.assertIsNone(event.compatibility_mode)
+        self.assertIsNone(event.agent)
+
+    def test_platform_adapter_forwards_typed_filters_to_event_filter(self) -> None:
+        sink = FilterSink()
+        source = PlatformEventSource(sink)
+
+        source.query_events(
+            LiveEventQuery(
+                tenant_id="tenant-demo",
+                compatibility_mode="business_compatible",
+                agent_id="analysis-agent",
+                tool_id="http/send",
+                agent_decision="deny",
+                limit=25,
+            )
+        )
+
+        query = sink.queries[0]
+        self.assertEqual(query.compatibility_mode, "business_compatible")
+        self.assertEqual(query.agent_id, "analysis-agent")
+        self.assertEqual(query.tool_id, "http/send")
+        self.assertEqual(query.agent_decision, "deny")
+        self.assertEqual(query.limit, 25)
 
     def test_missing_sources_never_fall_back_to_fixtures(self) -> None:
         repository = LiveWorkbenchRepository()

@@ -88,6 +88,12 @@ class ConnectorManifestTests(unittest.TestCase):
         self.assertEqual(spec.batch_size, 1000)
         self.assertEqual(spec.poll_interval_seconds, 5.0)
 
+    def test_agent_gateway_is_a_supported_connector_source_type(self) -> None:
+        connector = self._valid_connector("agent-main")
+        connector["source_type"] = "agent"
+        manifest = load_connector_manifest(self._write_manifest([connector]))
+        self.assertEqual(manifest.connectors[0].source_type, "agent")
+
     def test_startup_jitter_is_loaded(self) -> None:
         path = self._write_manifest([self._valid_connector()])
         value = json.loads(path.read_text(encoding="utf-8"))

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from highwall_platform.canonical_connector import CanonicalConnectorError, CanonicalJsonlConnector
+from highwall_platform.query import EventFilter, SQLiteEventQueryService
 from highwall_platform.state import SQLiteStateStore
 from highwall_platform.storage import StorageError
 from highwall_platform.store import EventStore
@@ -25,6 +26,36 @@ def _idp_line(index: int) -> str:
             "result": "failed",
             "subject_id": "user-1",
             "source_ip": "203.0.113.10",
+        }
+    ) + "\n"
+
+
+def _agent_line(sequence: int) -> str:
+    return json.dumps(
+        {
+            "schema_version": "highwall.agent-decision-audit.v1",
+            "sequence": sequence,
+            "recorded_at_unix_ms": 1798348800000 + sequence,
+            "action_id": "act_0123456789abcdef0123456789abcdef",
+            "tenant_id": "tenant_demo",
+            "policy_id": "agent-policy",
+            "policy_sha256": "a" * 64,
+            "agent_id": "analysis-agent",
+            "agent_version": "1.0.0",
+            "session_id": "session-1",
+            "principal_id": "alice@example.com",
+            "tool_id": "http/send",
+            "operation": "upload",
+            "resource_sha256": "b" * 64,
+            "destination": "https://safe.example/upload",
+            "data_classification": "confidential",
+            "risk": "high",
+            "decision": "deny",
+            "reason_code": "rule_denied",
+            "matched_rule_id": "rules/http.send@prod",
+            "approval_id": None,
+            "previous_hash": "c" * 64,
+            "record_hash": "d" * 64,
         }
     ) + "\n"
 
@@ -111,6 +142,48 @@ class CanonicalConnectorTests(unittest.TestCase):
         self.assertEqual(health["source_events_total"], 2)
         self.assertEqual(health["source_accepted_total"], 2)
         self.assertEqual(health["source_backlog_bytes"], 0)
+
+    def test_agent_gateway_audit_is_ingested_as_typed_evidence(self) -> None:
+        self.source.write_text(_agent_line(1), encoding="utf-8")
+        state = SQLiteStateStore(self.state)
+        event_store = EventStore(self.events)
+        connector = CanonicalJsonlConnector(
+            self.source,
+            source_type="agent",
+            tenant_id="tenant_demo",
+            source_id="agent-gateway-main",
+            state_store=state,
+            event_store=event_store,
+            dead_letter_path=self.dlq,
+            start_at="beginning",
+        )
+        try:
+            result = connector.run_once()
+        finally:
+            event_store.close()
+            state.close()
+
+        self.assertEqual(result.accepted, 1)
+        with SQLiteEventQueryService(self.events) as query:
+            events = query.query_events(
+                EventFilter(
+                    "tenant_demo",
+                    source_id="agent-gateway-main",
+                    event_class="agent_activity",
+                    agent_id="analysis-agent",
+                    tool_id="http/send",
+                    agent_decision="deny",
+                )
+            )
+        self.assertEqual(len(events), 1)
+        event = events[0]
+        self.assertEqual(event.source_type, "agent")
+        self.assertEqual(event.extensions["agent"]["decision"], "deny")
+        self.assertEqual(
+            event.extensions["agent"]["resource_sha256"],
+            "b" * 64,
+        )
+        self.assertNotIn("resource", event.extensions["agent"])
 
     def test_bad_record_goes_to_dlq_and_does_not_block_later_records(self) -> None:
         self.source.write_text('{"bad":"shape"}\n' + _idp_line(1), encoding="utf-8")

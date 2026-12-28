@@ -89,6 +89,18 @@ class HuntService:
                 event_class=request.event_class,
                 event_type=request.event_type,
                 entity_id=request.entity_id,
+                compatibility_mode=(
+                    request.compatibility_mode.value
+                    if request.compatibility_mode is not None
+                    else ""
+                ),
+                agent_id=request.agent_id,
+                tool_id=request.tool_id,
+                agent_decision=(
+                    request.agent_decision.value
+                    if request.agent_decision is not None
+                    else ""
+                ),
                 keyword=keyword,
                 start_time=request.start_time,
                 end_time=request.end_time,

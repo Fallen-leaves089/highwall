@@ -17,6 +17,15 @@ WIDE_WINDOW = {
 }
 
 
+class CaptureQueryRepository:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def query_events(self, **kwargs: object) -> list[object]:
+        self.calls.append(kwargs)
+        return []
+
+
 class HuntTests(unittest.TestCase):
     def setUp(self) -> None:
         self.client: TestClient = build_client()
@@ -30,7 +39,16 @@ class HuntTests(unittest.TestCase):
         payload = response.json()["data"]
         self.assertGreaterEqual(payload["summary"]["matched"], 1)
         event = payload["events"][0]
-        for field in ("observed_at", "event_class", "source_id", "entity_ids", "decision", "event_id"):
+        for field in (
+            "observed_at",
+            "event_class",
+            "source_id",
+            "entity_ids",
+            "decision",
+            "compatibility_mode",
+            "agent",
+            "event_id",
+        ):
             self.assertIn(field, event)
 
     def test_query_filters_by_time_source_and_entity(self) -> None:
@@ -56,6 +74,50 @@ class HuntTests(unittest.TestCase):
             json={"tenant_id": "tenant-demo", "keyword": "injection", "limit": 50},
         ).json()["data"]
         self.assertGreaterEqual(payload["summary"]["matched"], 1)
+
+    def test_query_forwards_typed_mode_and_agent_filters(self) -> None:
+        repository = CaptureQueryRepository()
+        self.client.app.state.repository = repository
+        response = self.client.post(
+            "/api/v1/query",
+            json={
+                "tenant_id": "tenant-demo",
+                "compatibility_mode": "business_compatible",
+                "agent_id": "analysis-agent",
+                "tool_id": "http/send",
+                "agent_decision": "require_approval",
+                "limit": 25,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(repository.calls), 1)
+        call = repository.calls[0]
+        self.assertEqual(call["compatibility_mode"], "business_compatible")
+        self.assertEqual(call["agent_id"], "analysis-agent")
+        self.assertEqual(call["tool_id"], "http/send")
+        self.assertEqual(call["agent_decision"], "require_approval")
+        self.assertEqual(call["limit"], 25)
+
+    def test_query_rejects_unknown_mode_or_agent_decision(self) -> None:
+        response = self.client.post(
+            "/api/v1/query",
+            json={
+                "tenant_id": "tenant-demo",
+                "compatibility_mode": "permissive",
+                "agent_decision": "blocked",
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+        response = self.client.post(
+            "/api/v1/query",
+            json={
+                "tenant_id": "tenant-demo",
+                "agent_id": "contains whitespace",
+                "tool_id": "http\nsend",
+            },
+        )
+        self.assertEqual(response.status_code, 422)
 
     def test_query_contains_blocked_and_allowed_events(self) -> None:
         payload = self.client.post(
@@ -147,6 +209,29 @@ class HuntTests(unittest.TestCase):
             record = json.loads(row)
             self.assertIn("event_id", record)
 
+    def test_export_preserves_typed_mode_and_agent_filters(self) -> None:
+        repository = CaptureQueryRepository()
+        self.client.app.state.repository = repository
+        response = self.client.post(
+            "/api/v1/query/export",
+            json={
+                "tenant_id": "tenant-demo",
+                "compatibility_mode": "strict",
+                "agent_id": "analysis-agent",
+                "tool_id": "http/send",
+                "agent_decision": "deny",
+                "max_rows": 5,
+            },
+            headers=role_headers("analyst"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        call = repository.calls[0]
+        self.assertEqual(call["compatibility_mode"], "strict")
+        self.assertEqual(call["agent_id"], "analysis-agent")
+        self.assertEqual(call["tool_id"], "http/send")
+        self.assertEqual(call["agent_decision"], "deny")
+
     def test_export_is_audited(self) -> None:
         self.client.post(
             "/api/v1/query/export",
@@ -183,13 +268,29 @@ class HuntTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_saved_query_drops_unsupported_parameters(self) -> None:
+        parameters = {
+            "compatibility_mode": "business_compatible",
+            "agent_id": "analysis-agent",
+            "tool_id": "http/send",
+            "agent_decision": "require_approval",
+            "sql": "DROP TABLE events",
+            "limit": 10,
+        }
         response = self.client.post(
             "/api/v1/queries",
-            json={"name": "Injected", "parameters": {"sql": "DROP TABLE events", "limit": 10}},
+            json={"name": "Injected", "parameters": parameters},
             headers=role_headers("analyst"),
         )
         self.assertEqual(response.status_code, 200)
-        self.assertNotIn("sql", response.json()["data"]["parameters"])
+        saved = response.json()["data"]["parameters"]
+        self.assertNotIn("sql", saved)
+        for key in (
+            "compatibility_mode",
+            "agent_id",
+            "tool_id",
+            "agent_decision",
+        ):
+            self.assertEqual(saved[key], parameters[key])
 
 
 class ReplayTests(unittest.TestCase):

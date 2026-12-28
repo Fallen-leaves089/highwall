@@ -24,6 +24,7 @@ from .event import EventEnvelope
 from .jsonutil import JsonValidationError, loads_strict
 from .source_adapters import (
     SourceAdapterError,
+    normalize_agent_event,
     normalize_cloud_event,
     normalize_edr_event,
     normalize_idp_event,
@@ -107,6 +108,7 @@ class CanonicalJsonlConnector:
     """
 
     _ADAPTERS = {
+        "agent": normalize_agent_event,
         "idp": normalize_idp_event,
         "edr": normalize_edr_event,
         "network": normalize_network_event,
@@ -129,7 +131,9 @@ class CanonicalJsonlConnector:
         clock: Clock | None = None,
     ) -> None:
         if source_type not in self._ADAPTERS:
-            raise CanonicalConnectorError("source_type must be idp, edr, network or cloud")
+            raise CanonicalConnectorError(
+                "source_type must be agent, idp, edr, network or cloud"
+            )
         if not tenant_id or len(tenant_id) > 128 or not source_id or len(source_id) > 128:
             raise CanonicalConnectorError("tenant_id and source_id are required and bounded")
         if start_at not in {"end", "beginning"}:

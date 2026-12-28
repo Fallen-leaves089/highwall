@@ -5,6 +5,7 @@ from .detection_runner import DetectionRunner, DetectionRunnerError, DetectionRu
 from .event import EventEnvelope, EventValidationError, build_event
 from .source_adapters import (
     SourceAdapterError,
+    normalize_agent_event,
     normalize_cloud_event,
     normalize_edr_event,
     normalize_idp_event,
@@ -25,6 +26,7 @@ __all__ = [
     "EventValidationError",
     "SourceAdapterError",
     "build_event",
+    "normalize_agent_event",
     "normalize_cloud_event",
     "normalize_edr_event",
     "normalize_idp_event",

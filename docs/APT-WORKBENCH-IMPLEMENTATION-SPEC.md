@@ -216,6 +216,8 @@ GET /api/v1/cases/{case_id}/timeline
   "title": "Blocked SQL injection attempt",
   "description": "Request rejected by WAF policy.",
   "source_id": "edge-main",
+  "compatibility_mode": "strict",
+  "agent": null,
   "rule_ids": ["HW-WAF-001"],
   "event_id": "evt_...",
   "entity_ids": ["asset-public-web", "ip-203.0.113.10"],
@@ -243,6 +245,10 @@ POST /api/v1/query
   "source_id": "edge-main",
   "event_class": "http_activity",
   "entity_id": "asset-public-web",
+  "compatibility_mode": "business_compatible",
+  "agent_id": "analysis-agent",
+  "tool_id": "http/send",
+  "agent_decision": "require_approval",
   "keyword": "",
   "start_time": "2026-12-09T00:00:00.000Z",
   "end_time": "2026-12-10T00:00:00.000Z",
@@ -256,6 +262,8 @@ POST /api/v1/query
 - 最大 `limit=1000`，页面默认 100。
 - 默认最大查询窗口 7 天；更大窗口只允许 Admin 且必须二次确认。
 - 查询结果返回规范化事件，不返回原始秘密字段。
+- `compatibility_mode` 只接受 `strict|business_compatible`；Agent 条件分别匹配
+  `extensions.agent` 中受控的 `agent_id|tool_id|decision`，旧事件或缺失字段不匹配。
 
 ### 5.6 Replay
 
@@ -368,12 +376,21 @@ event_type
 title
 description
 source_id
+source_type
+compatibility_mode
+agent
 rule_ids[]
 entity_ids[]
 decision
 severity
 evidence_digest
 ```
+
+`compatibility_mode` 是 HighWall Edge 的运行模式证据，值为 `strict`、
+`business_compatible` 或 `null`。`agent` 是 Agent Action Gateway 决策审计的受控投影，
+或 `null`；它包含策略/动作标识、Agent/主体/工具、`resource_sha256`、目标摘要、
+数据分类、风险、`allow|deny|require_approval` 决策、原因、匹配规则、审批 ID 和
+审计哈希链字段。它不包含原始 `resource`、prompt、工具参数或工具结果。
 
 ### 6.3 Entity
 

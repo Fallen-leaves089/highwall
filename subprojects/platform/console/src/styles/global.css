@@ -1107,6 +1107,16 @@ textarea {
   word-break: break-word;
 }
 
+/*
+ * The Agent Gateway evidence carries long identifiers, destinations and
+ * hashes. None of them has a word boundary, so the grid default would let
+ * them overflow the column.
+ */
+.agent-evidence .detail-grid dd {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
 .entity-list {
   display: flex;
   flex-direction: column;

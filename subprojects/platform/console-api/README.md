@@ -179,6 +179,41 @@ Error:
 Every response carries `X-Request-ID`. A valid client request id is reused, otherwise the
 API generates one.
 
+### ATP evidence contract
+
+Every timeline and hunt event carries two additive evidence fields:
+
+- `compatibility_mode`: `strict`, `business_compatible`, or `null`.
+- `agent`: the typed Agent Action Gateway decision context, or `null`.
+
+The `agent` object is a projection of
+`highwall.agent-decision-audit.v1`. It contains `action_id`, `policy_id`,
+`policy_sha256`, `agent_id`, `agent_version`, `session_id`, `principal_id`, `tool_id`,
+`operation`, `resource_sha256`, `destination`, `data_classification`, `risk`,
+`decision`, `reason_code`, `matched_rule_id`, `approval_id`, `audit_sequence`,
+`previous_hash`, and `record_hash`. `risk` is `low|medium|high|critical`; the Agent
+`decision` is `allow|deny|require_approval`. These fields are distinct from the
+Workbench event's top-level `decision`. The API never returns the raw Agent resource,
+prompt, tool arguments, or tool result.
+
+`POST /api/v1/query`, `POST /api/v1/query/export`, replay requests, and saved query
+parameters accept these optional hunt filters:
+
+```json
+{
+  "compatibility_mode": "business_compatible",
+  "agent_id": "analysis-agent",
+  "tool_id": "http/send",
+  "agent_decision": "require_approval"
+}
+```
+
+The filters are applied by the telemetry store before result limiting on both SQLite and
+ClickHouse paths. Omit a filter or send `null` for `compatibility_mode` /
+`agent_decision` to leave it unset. Missing historical evidence remains `null`; it is not
+reported as strict or allowed. Agent Gateway events project to event type `agent` and
+event class `agent_activity`.
+
 ## Resource budgets
 
 | Budget | Value |

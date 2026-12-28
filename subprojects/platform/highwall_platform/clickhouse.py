@@ -146,6 +146,30 @@ class ClickHouseEventSink:
         if query.event_class:
             clauses.append("event_class = {event_class:String}")
             parameters["event_class"] = query.event_class
+        if query.compatibility_mode:
+            clauses.append(
+                "JSONExtractString(payload, 'extensions', 'highwall', "
+                "'compatibility_mode') = {compatibility_mode:String}"
+            )
+            parameters["compatibility_mode"] = query.compatibility_mode
+        if query.agent_id:
+            clauses.append(
+                "JSONExtractString(payload, 'extensions', 'agent', 'agent_id') "
+                "= {agent_id:String}"
+            )
+            parameters["agent_id"] = query.agent_id
+        if query.tool_id:
+            clauses.append(
+                "JSONExtractString(payload, 'extensions', 'agent', 'tool_id') "
+                "= {tool_id:String}"
+            )
+            parameters["tool_id"] = query.tool_id
+        if query.agent_decision:
+            clauses.append(
+                "JSONExtractString(payload, 'extensions', 'agent', 'decision') "
+                "= {agent_decision:String}"
+            )
+            parameters["agent_decision"] = query.agent_decision
         if query.entity_id:
             clauses.append("position(payload, {entity:String}) > 0")
             parameters["entity"] = query.entity_id

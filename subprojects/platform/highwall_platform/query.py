@@ -14,6 +14,8 @@ from .event import EVENT_CLASSES, EventEnvelope, canonical_timestamp
 from .jsonutil import JsonValidationError, loads_strict
 
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+_COMPATIBILITY_MODES = frozenset({"strict", "business_compatible"})
+_AGENT_DECISIONS = frozenset({"allow", "deny", "require_approval"})
 
 
 class QueryError(RuntimeError):
@@ -31,6 +33,10 @@ class EventFilter:
     end_time: str = ""
     limit: int = 100
     deadline: float | None = None
+    compatibility_mode: str = ""
+    agent_id: str = ""
+    tool_id: str = ""
+    agent_decision: str = ""
 
     def __post_init__(self) -> None:
         if not self.tenant_id or len(self.tenant_id) > 128:
@@ -41,6 +47,14 @@ class EventFilter:
             raise QueryError("event_class is unsupported")
         if len(self.entity_id) > 128:
             raise QueryError("entity_id must be up to 128 characters")
+        if self.compatibility_mode and self.compatibility_mode not in _COMPATIBILITY_MODES:
+            raise QueryError("compatibility_mode is unsupported")
+        if self.agent_id and not _agent_filter_id(self.agent_id):
+            raise QueryError("agent_id is invalid")
+        if self.tool_id and not _agent_filter_id(self.tool_id):
+            raise QueryError("tool_id is invalid")
+        if self.agent_decision and self.agent_decision not in _AGENT_DECISIONS:
+            raise QueryError("agent_decision is unsupported")
         if len(self.keyword) > 256:
             raise QueryError("keyword must be up to 256 characters")
         if not 1 <= self.limit <= 10_000:
@@ -92,6 +106,20 @@ class SQLiteEventQueryService:
         if query.event_class:
             clauses.append("event_class = ?")
             parameters.append(query.event_class)
+        if query.compatibility_mode:
+            clauses.append(
+                "json_extract(payload, '$.extensions.highwall.compatibility_mode') = ?"
+            )
+            parameters.append(query.compatibility_mode)
+        if query.agent_id:
+            clauses.append("json_extract(payload, '$.extensions.agent.agent_id') = ?")
+            parameters.append(query.agent_id)
+        if query.tool_id:
+            clauses.append("json_extract(payload, '$.extensions.agent.tool_id') = ?")
+            parameters.append(query.tool_id)
+        if query.agent_decision:
+            clauses.append("json_extract(payload, '$.extensions.agent.decision') = ?")
+            parameters.append(query.agent_decision)
         if query.start_time:
             clauses.append("observed_at >= ?")
             parameters.append(query.start_time)
@@ -161,3 +189,15 @@ def _check_regular_file(path: Path) -> None:
         raise QueryError("SQLite event database must not be a symbolic link or reparse point")
     if not stat.S_ISREG(info.st_mode):
         raise QueryError("SQLite event database must be a regular file")
+
+
+def _agent_filter_id(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return bool(encoded) and len(encoded) <= 128 and all(
+        byte >= 0x21 and byte != 0x7F for byte in encoded
+    )
