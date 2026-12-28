@@ -42,6 +42,7 @@ HighWall 把入口处最容易出错的解析、默认拒绝、资源上限、�
 - 适合：给内部服务、静态站、管理面或小型 API 增加一层入口防护。
 - 不适合：抗大流量 DDoS、代理 WebSocket/HTTP/2，或替代应用自身的认证授权。
 - 复合部署：仓库包含独立的 L4 子项目 [L4Wall](subprojects/l4wall/README.md)；标准形态、旁路规则和验收方法见 [docs/STACK.md](docs/STACK.md)。
+- Agent 防御：独立项目 [HighWall Agent Action Gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway) 在模型之外执行工具策略、本地命令和 MCP stdio 代理，并把版本化审计关联到 HighWall Platform。
 
 > HighWall 当前发布为 `0.12.0` Alpha 预发布，最新稳定版仍为 `0.11.0`，尚未经过独立第三方安全审计。生产使用前请先读 [它不解决什么](#它不解决什么) 和 [部署原则](#部署原则)。
 

@@ -24,6 +24,10 @@ python -m mypy
 它不依赖 HighWall Platform、网络监听器或 Python。
 当前是策略与证据内核，尚未替代 MCP/HTTP/Shell 工具代理、审批存储或完整行为检测。
 
+独立公开仓库：[Fallen-leaves089/highwall-agent-action-gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway)。
+本目录保留开发源码，并用 `git subtree split` 向独立仓库发布同一提交历史；两者不共享
+运行时依赖，只通过 `highwall.agent-decision-audit.v1` 与 HighWall Platform 关联。
+
 ```powershell
 cd subprojects/agent-action-gateway
 cargo test --locked

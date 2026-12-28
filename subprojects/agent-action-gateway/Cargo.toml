@@ -5,6 +5,8 @@ edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
 description = "Deterministic policy and audit kernel for agent tool actions"
+repository = "https://github.com/Fallen-leaves089/highwall-agent-action-gateway"
+homepage = "https://github.com/Fallen-leaves089/highwall"
 publish = false
 
 [dependencies]

@@ -24,6 +24,20 @@ JSON-RPC messages pass through unchanged.
 This is not yet an HTTP proxy or OS sandbox. High-impact tool actions must be changed to
 route through this binary; tools that remain directly callable by the agent can bypass it.
 
+## Standalone Repository And HighWall Relationship
+
+This project is independently published at
+[Fallen-leaves089/highwall-agent-action-gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway)
+and is developed under `subprojects/agent-action-gateway` in
+[HighWall](https://github.com/Fallen-leaves089/highwall). It has its own Rust build, tests,
+license, schemas and release boundary; it does not import the HighWall runtime or platform
+packages.
+
+The relationship is the versioned `highwall.agent-decision-audit.v1` contract. A deployment
+may run this gateway alone, or route its append-only audit records to HighWall Platform with
+`source_type=agent` for detection, investigation and Campaign correlation. Installing or
+stopping the standalone gateway does not install or stop the HighWall Platform stack.
+
 ## Security Invariants
 
 - `default_decision` must be `deny`; an allow-by-default policy is rejected.

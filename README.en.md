@@ -38,6 +38,7 @@ HighWall puts strict request parsing, default-deny policy, resource limits, audi
 - Good fit: internal services, static sites, admin surfaces, and small APIs that need an extra ingress layer.
 - Not a fit: large-scale DDoS scrubbing or replacing application authentication and authorization. The Python baseline does not proxy WebSocket or HTTP/2; use the native core for H1 WebSocket and H2/H3 application traffic.
 - Composite deployment: this repository includes the independent [L4Wall](subprojects/l4wall/README.md) subproject and the Rust [native core](subprojects/native-core/README.md). See [docs/STACK.md](docs/STACK.md) for the standard topology, bypass rules, TCP/UDP split, and verification.
+- Agent defense: the standalone [HighWall Agent Action Gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway) enforces tool policy, local commands, and MCP stdio mediation outside the model, then links its versioned audit records to HighWall Platform.
 
 > HighWall's current release is the `0.12.0` Alpha pre-release; `0.11.0` remains the latest stable version. It has not received an independent security audit. Read [What it does not solve](#what-it-does-not-solve) and [Deployment principles](#deployment-principles) before production use.
 

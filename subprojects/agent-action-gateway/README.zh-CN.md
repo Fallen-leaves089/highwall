@@ -19,6 +19,18 @@
 ActionRequest，只有 allow 才转发给下游 MCP server，其他合法 JSON-RPC 消息原样透传。
 0.1.0 仍不是 HTTP 代理或操作系统沙箱；直接可调用的工具入口仍可绕过。
 
+## 独立仓库与 HighWall 的关系
+
+本项目独立发布于
+[Fallen-leaves089/highwall-agent-action-gateway](https://github.com/Fallen-leaves089/highwall-agent-action-gateway)，
+开发源码同时位于 [HighWall](https://github.com/Fallen-leaves089/highwall) 的
+`subprojects/agent-action-gateway`。项目拥有独立 Rust 构建、测试、许可证、schema 和
+发布边界，不导入 HighWall 运行时或平台 Python 包。
+
+两者通过版本化 `highwall.agent-decision-audit.v1` 契约关联：部署可以只运行网关，也可以
+把只追加审计以 `source_type=agent` 送入 HighWall Platform 做检测、调查和 Campaign
+关联。网关是否安装或运行，不等于安装或运行整套 HighWall Platform。
+
 ## 安全不变量
 
 - 默认动作必须是 `deny`，允许默认放行的策略会被拒绝。
