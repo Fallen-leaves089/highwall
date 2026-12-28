@@ -199,7 +199,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install console API development tools
-        run: python -m pip install --disable-pip-version-check -e ".[dev]"
+        run: python -m pip install --disable-pip-version-check -e ".[dev]" -e "..[dev]"
       - name: Compile console API
         run: python -m compileall -q highwall_console_api tests
       - name: Console API static checks
@@ -228,8 +228,8 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: subprojects/platform/console/package-lock.json
-      - name: Install console API for the end-to-end suite
-        run: python -m pip install --disable-pip-version-check -e ../console-api
+      - name: Install platform and console API for the end-to-end suite
+        run: python -m pip install --disable-pip-version-check -e ../console-api -e "..[dev]"
       - name: Install console dependencies
         run: npm ci
       - name: Lint

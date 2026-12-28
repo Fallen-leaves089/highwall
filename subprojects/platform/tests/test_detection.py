@@ -6,7 +6,15 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from highwall_platform.campaign import CampaignCorrelator
-from highwall_platform.detection import BUILTIN_RULES, DetectionEngine, DetectionRule
+from highwall_platform.detection import (
+    BUILTIN_RULES,
+    CaseDraft,
+    DetectionEngine,
+    DetectionError,
+    DetectionFinding,
+    DetectionRule,
+    FindingEvidence,
+)
 from highwall_platform.event import build_event
 
 
@@ -89,6 +97,27 @@ def _agent_event(
             }
         },
     )
+
+
+def _rule_fields(**overrides):
+    fields = {
+        "rule_id": "HW-APT-T1595-900",
+        "title": "Validation fixture",
+        "version": 1,
+        "status": "tested",
+        "priority": "P1",
+        "evaluator": "threshold_scan",
+        "tactics": ("reconnaissance",),
+        "techniques": ("T1595",),
+        "data_sources": ("highwall.edge",),
+        "group_by": ("source_id",),
+        "false_positives": ("test fixture",),
+        "window_seconds": 300,
+        "threshold": 1,
+        "params": {},
+    }
+    fields.update(overrides)
+    return fields
 
 
 class DetectionEngineTests(unittest.TestCase):
@@ -348,6 +377,101 @@ class DetectionEngineTests(unittest.TestCase):
             {finding.rule_id for finding in result.findings},
         )
 
+    def test_agent_pivot_ignores_missing_context_and_tool_path(self) -> None:
+        missing_context = _event(
+            "evt_agentmissing0001",
+            "agent_activity",
+            "2026-12-10T10:12:00.000Z",
+            source_id="agent-gateway-main",
+            source_type="agent",
+            extensions={
+                "agent": {
+                    "agent_id": "analysis-agent",
+                    "session_id": "missing-context",
+                    "policy_sha256": "a" * 64,
+                    "risk": "high",
+                    "decision": "deny",
+                }
+            },
+        )
+        missing_tool_path = [
+            _agent_event(
+                "evt_agentnopath0001",
+                "2026-12-10T10:12:10.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="deny",
+                session_id="missing-tool-path",
+            ),
+            _agent_event(
+                "evt_agentnopath0002",
+                "2026-12-10T10:12:20.000Z",
+                tool_id="",
+                operation="",
+                decision="allow",
+                session_id="missing-tool-path",
+            ),
+        ]
+
+        result = self.engine.evaluate(
+            [missing_context, *missing_tool_path],
+            tenant_id="tenant_demo",
+        )
+
+        self.assertNotIn(
+            "HW-APT-T1562-001",
+            {finding.rule_id for finding in result.findings},
+        )
+        self.assertNotIn(
+            "HW-APT-T1562-002",
+            {finding.rule_id for finding in result.findings},
+        )
+
+    def test_agent_pivot_respects_rule_threshold_above_minimum_paths(self) -> None:
+        rule = DetectionRule(
+            rule_id="HW-APT-T1562-999",
+            title="Agent pivot threshold fixture",
+            version=1,
+            status="tested",
+            priority="P1",
+            evaluator="agent_tool_pivot",
+            tactics=("defense-evasion",),
+            techniques=("T1562",),
+            data_sources=("agent",),
+            group_by=("agent_id", "session_id", "policy_sha256", "resource_sha256"),
+            false_positives=("synthetic threshold fixture",),
+            window_seconds=300,
+            threshold=3,
+            params={
+                "blocked_decisions": ["deny"],
+                "alternative_decisions": ["require_approval"],
+                "risk_levels": ["high"],
+                "min_distinct_paths": 2,
+            },
+        )
+        events = [
+            _agent_event(
+                "evt_agentthreshold0001",
+                "2026-12-10T10:13:00.000Z",
+                tool_id="shell",
+                operation="execute",
+                decision="deny",
+                session_id="threshold",
+            ),
+            _agent_event(
+                "evt_agentthreshold0002",
+                "2026-12-10T10:13:20.000Z",
+                tool_id="http/send",
+                operation="upload",
+                decision="require_approval",
+                session_id="threshold",
+            ),
+        ]
+
+        result = DetectionEngine((rule,)).evaluate(events, tenant_id="tenant_demo")
+
+        self.assertEqual(result.findings, ())
+
     def test_agent_pivot_pairs_findings_into_case_and_campaign(self) -> None:
         events = [
             _agent_event(
@@ -458,6 +582,102 @@ class DetectionEngineTests(unittest.TestCase):
                 window_seconds=300,
                 threshold=5,
             )
+
+    def test_rule_validation_rejects_each_invalid_field(self) -> None:
+        cases = [
+            {"rule_id": "bad"},
+            {"title": ""},
+            {"title": "bad\ntitle"},
+            {"version": 0},
+            {"version": True},
+            {"status": "active-ish"},
+            {"priority": "P9"},
+            {"evaluator": "python"},
+            {"tactics": ()},
+            {"tactics": ("bad tactic",)},
+            {"techniques": ()},
+            {"techniques": ("not-a-technique",)},
+            {"data_sources": ()},
+            {"data_sources": ("Bad Source",)},
+            {"group_by": ()},
+            {"group_by": ("bad key",)},
+            {"false_positives": ()},
+            {"false_positives": ("bad\nfixture",)},
+            {"window_seconds": 59},
+            {"window_seconds": True},
+            {"threshold": 0},
+            {"threshold": True},
+            {"params": []},
+            {"params": {"value": float("nan")}},
+        ]
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(DetectionError):
+                    DetectionRule(**_rule_fields(**overrides))
+
+        self.assertTrue(
+            DetectionRule(**_rule_fields()).digest().startswith("sha256:")
+        )
+
+    def test_finding_and_case_draft_validation_bounds(self) -> None:
+        evidence = FindingEvidence(
+            event_id="evt_validation0001",
+            observed_at="2026-12-10T10:14:00.000Z",
+            source_id="source-main",
+            event_class="policy_decision",
+        )
+        finding = {
+            "finding_id": "finding_validation_001",
+            "tenant_id": "tenant_demo",
+            "rule_id": "HW-APT-T1595-900",
+            "rule_version": 1,
+            "title": "Validation finding",
+            "description": "Validation finding description",
+            "priority": "P1",
+            "tactics": ("reconnaissance",),
+            "techniques": ("T1595",),
+            "data_sources": ("highwall.edge",),
+            "entity_ids": ("asset_web",),
+            "event_ids": ("evt_validation0001",),
+            "evidence": (evidence,),
+            "group_key": ("asset_web",),
+            "window_start": "2026-12-10T10:14:00.000Z",
+            "window_end": "2026-12-10T10:14:00.000Z",
+            "score": 70,
+            "confidence": 0.7,
+        }
+        finding_cases = [
+            {"finding_id": "bad id"},
+            {"priority": "P9"},
+            {"status": "pending"},
+            {"score": 101},
+            {"confidence": 1.1},
+            {"event_ids": ()},
+            {"evidence": ()},
+        ]
+        for overrides in finding_cases:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(DetectionError):
+                    DetectionFinding(**{**finding, **overrides})
+
+        draft = {
+            "case_draft_id": "case_validation_001",
+            "tenant_id": "tenant_demo",
+            "title": "Validation draft",
+            "summary": "Validation draft summary",
+            "severity": "high",
+            "finding_ids": ("finding_validation_001", "finding_validation_002"),
+            "entity_ids": ("asset_web",),
+            "window_start": "2026-12-10T10:14:00.000Z",
+            "window_end": "2026-12-10T10:14:00.000Z",
+        }
+        for overrides in (
+            {"severity": "unknown"},
+            {"finding_ids": ("finding_validation_001",)},
+        ):
+            with self.subTest(draft_overrides=overrides):
+                with self.assertRaises(DetectionError):
+                    CaseDraft(**{**draft, **overrides})
 
 
 if __name__ == "__main__":
