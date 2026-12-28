@@ -28,7 +28,7 @@ rustls-pemfile = "2"
 h2 = "0.4"
 quinn = { version = "0.11", default-features = false, features = ["rustls-ring", "runtime-tokio", "log"] }
 h3 = "0.0.8"
-h3-quinn = "0.0.10"
+h3-quinn = "0.0.12"
 regex = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = "0.3"
@@ -42,7 +42,7 @@ rcgen = "0.14"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Networking_WinSock",
     "Win32_Security",
